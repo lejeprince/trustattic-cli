@@ -122,7 +122,19 @@ func TestForm_NewGcpConnectionWithAMissingFileSendsNothing(t *testing.T) {
 	answer(m, "/does/not/exist.json")
 
 	require.Empty(t, platform.changes())
-	require.Contains(t, frame(m), "/does/not/exist.json")
+	require.Contains(t, frame(m), "no such file or directory")
+}
+
+func TestForm_NewGcpConnectionWithTheKeyPastedAsThePathDoesNotShowIt(t *testing.T) {
+	m, platform := startAppWith(t, "shop", forms)
+
+	typ(m, "n")
+	answer(m, "gcp")
+	answer(m, "prod-gcp")
+	answer(m, `{"type":"service_account","private_key":"`+secret+`"}`)
+
+	require.Empty(t, platform.changes())
+	require.NotContains(t, frame(m), secret)
 }
 
 func TestForm_NewAzureConnection(t *testing.T) {

@@ -1,8 +1,10 @@
 package commands
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"strings"
 
@@ -43,6 +45,9 @@ func accessData(cmd *cobra.Command, flags map[string]*string, kind string) (clie
 			content, err = io.ReadAll(cmd.InOrStdin())
 		} else {
 			content, err = os.ReadFile(value)
+			if pathErr, ok := errors.AsType[*fs.PathError](err); ok {
+				err = pathErr.Err
+			}
 		}
 		if err != nil {
 			return client.AccessData{}, fmt.Errorf("read %s: %w", strings.ToLower(c.Label), err)

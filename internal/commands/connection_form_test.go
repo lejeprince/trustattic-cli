@@ -115,6 +115,15 @@ func TestConnectionCreate_OtherProviders(t *testing.T) {
 	}
 }
 
+func TestConnectionCreate_KeyPastedAsTheFileFlagIsNotInTheError(t *testing.T) {
+	calls := writable(t, nil)
+	_, _, err := run(t, context.Background(), noTerminal(t), "connection", "create", "--project", "acme", "--yes",
+		"--provider-kind", "gcp", "--name", "prod", "--json-key-file", `{"type":"service_account","private_key":"`+secret+`"}`)
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), secret)
+	require.Empty(t, *calls)
+}
+
 func TestConnectionCreate_UsageErrors(t *testing.T) {
 	for name, args := range map[string][]string{
 		"no provider":             {"--name", "prod", "--role-arn", "arn"},

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"strings"
@@ -96,6 +97,9 @@ func connectionForm(ctx context.Context, api client.ClientWithResponsesInterface
 				}
 				if c.File {
 					content, err := os.ReadFile(value)
+					if pathErr, ok := errors.AsType[*fs.PathError](err); ok {
+						err = pathErr.Err
+					}
 					if err != nil {
 						return "", fmt.Errorf("read %s: %w", strings.ToLower(c.Label), err)
 					}
