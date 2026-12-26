@@ -86,6 +86,7 @@ Actions on what exists:
 | Command | Asks first |
 |---|---|
 | `connection check <id>` | no |
+| `connection create`, `connection update <id>` | yes |
 | `connection delete <id>` | yes: type the name |
 | `schedule run <id>` | yes: it creates backups and costs money |
 | `schedule pause <id>`, `schedule delete <id>` | yes |
@@ -97,6 +98,24 @@ An action that asks needs `--yes`, or an answer at a terminal; without either it
 A write that times out says the result is unknown: look at the list before you try again.
 A schedule that has run cannot be deleted; pause it. `--advanced` takes the API's own fields of a restore:
 `name`, `zone`, `volume_type`, `kms_key_id`, `size_gb`, `iops`, `throughput_mibps` (disk) or `network_ref` (database).
+
+Connections:
+
+```bash
+trustattic connection keyless                    # External ID, broker role and links that set up a keyless AWS role
+trustattic connection create --provider-kind aws --name prod --role-arn <arn>
+trustattic connection create --provider-kind aws --name prod --access-key-id AKIA... --secret-access-key-file ./secret
+trustattic connection create --provider-kind gcp --name prod --json-key-file ./key.json
+trustattic connection create --provider-kind azure --name prod --tenant-id ... --client-id ... --subscription-id ... --client-secret-file -
+trustattic connection update <id> --name new-name
+```
+
+A secret has no flag, so it never lands in your shell history or in the process list: it is read from the
+file named by `--secret-access-key-file`, `--client-secret-file` or `--json-key-file` (`-` is standard input), or typed hidden
+when you run the command at a terminal. In the app, `n` on the connections screen opens the form and `e` edits the
+connection under the cursor; the form shows the keyless values and link, waits for the role ARN and then shows the check report.
+A GCP key is sent as the key file itself, as the web UI does. `update` changes only what you give; a new credential needs all
+the values of the provider.
 
 Exit codes: `0` done, `1` the API or the network failed, `2` wrong usage or a missing `--yes`, `3` not
 signed in, `4` no permission.

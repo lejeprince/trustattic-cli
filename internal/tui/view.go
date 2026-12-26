@@ -94,6 +94,8 @@ type View struct {
 	ID string
 	// Actions are the keys that act on the row under the cursor.
 	Actions []RowAction
+	// Forms are the keys that open a form: a new row, or the row under the cursor.
+	Forms []FormAction
 	// Filters are the keys `/key=value` accepts.
 	Filters []string
 	Fetch   func(ctx context.Context, q Query) (Page, error)

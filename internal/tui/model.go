@@ -126,6 +126,8 @@ type Model struct {
 	granted []string
 	// pending is the action that waits for the person's answer.
 	pending *pending
+	// form is the form that waits for the person's answer.
+	form *asking
 
 	screen screen
 	// back is the screens Enter came down from, the last one first to go back to.
@@ -271,9 +273,17 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.account, m.permissions, m.granted = msg.account, msg.permissions, msg.granted
 	case tickMsg:
 		cmd = tick()
-		if !m.screen.fetching && m.promptKind == 0 && m.pending == nil && time.Since(m.screen.lastAttempt) >= m.interval() {
+		if !m.screen.fetching && m.promptKind == 0 && m.pending == nil && m.form == nil && time.Since(m.screen.lastAttempt) >= m.interval() {
 			cmd = tea.Batch(cmd, m.fetch(false))
 		}
+	case formMsg:
+		m.message = ""
+		if msg.err != nil {
+			m.message = msg.err.Error()
+			break
+		}
+		m.form = &asking{Form: msg.form, answers: map[string]string{}}
+		cmd = m.askNext()
 	case savedMsg:
 		if msg.err != nil {
 			m.message = "could not remember the project: " + msg.err.Error()
@@ -337,6 +347,9 @@ func (m *Model) onKey(msg tea.KeyPressMsg) tea.Cmd {
 	if m.pending != nil {
 		return m.onPendingKey(msg)
 	}
+	if m.form != nil {
+		return m.onFormKey(msg)
+	}
 	if m.promptKind != 0 {
 		return m.onPromptKey(msg)
 	}
@@ -351,6 +364,9 @@ func (m *Model) onKey(msg tea.KeyPressMsg) tea.Cmd {
 
 	rows := m.visible()
 	if cmd, ok := m.onActionKey(key); ok {
+		return cmd
+	}
+	if cmd, ok := m.onFormActionKey(key); ok {
 		return cmd
 	}
 	switch key {
@@ -438,8 +454,8 @@ func (ra RowAction) why(r Row) string {
 }
 
 // offered tells whether the person has the permission the action needs.
-func (m *Model) offered(ra RowAction) bool {
-	return ra.Action.Permission == "" || slices.Contains(m.granted, ra.Action.Permission)
+func (m *Model) offered(act action.Action) bool {
+	return act.Permission == "" || slices.Contains(m.granted, act.Permission)
 }
 
 // onActionKey handles a key that an action of the screen is on; ok is false when none is.
@@ -454,7 +470,7 @@ func (m *Model) onActionKey(key string) (cmd tea.Cmd, ok bool) {
 			return nil, true
 		case ra.Changes && cli.ReadOnly():
 			why = "read-only mode: nothing can be changed"
-		case !m.offered(ra):
+		case !m.offered(ra.Action):
 			why = "needs permission " + ra.Action.Permission
 		default:
 			if why = ra.why(rows[m.screen.cursor]); why == "" {

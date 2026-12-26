@@ -470,7 +470,7 @@ func TestNoGeneratedCommandsRemain(t *testing.T) {
 	}
 	walk(newRoot())
 
-	for _, gone := range []string{"create", "update", "invite", "copy", "keyless", "external-types", "healthcheck", "permissions", "notification", "activity-log"} {
+	for _, gone := range []string{"invite", "copy", "external-types", "healthcheck", "permissions", "notification", "activity-log"} {
 		require.NotContains(t, names, gone)
 	}
 	for _, want := range []string{"project", "member", "connection", "resource", "schedule", "backup", "restore", "activity", "account", "token", "login", "logout", "whoami", "use"} {

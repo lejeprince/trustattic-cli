@@ -42,7 +42,7 @@ func accountRow(id, name, email string) string {
 	return fmt.Sprintf(`{"account":{"id":%q,"name":%q,"email":%q,"type":"USER","status":"ACTIVE","created_at":"2026-12-01T00:00:00Z"},"permissions_scope":[{"project_id":%q,"permissions":["project/view","project/manage","connection/manage","schedule/manage"]}]}`, id, name, email, shopID)
 }
 
-// routes are the answers of the fake platform. The slug of a project is `p`: every project gets the same lists.
+// routes are the answers of the fake platform, by path or by "METHOD /path". The slug of a project is `p`: every project gets the same lists.
 var routes = map[string]string{
 	"/project": list(
 		fmt.Sprintf(`{"id":%q,"slug":"shop","name":"Shop","active":true}`, shopID),
@@ -119,7 +119,11 @@ func fullAPI(t *testing.T) (*client.ClientWithResponses, *fake) {
 		sent, _ := io.ReadAll(r.Body)
 		f.mu.Lock()
 		f.seen = append(f.seen, request{r.Method, r.URL.Path, r.URL.Query(), string(sent)})
-		body, ok := f.routes[projectPath.ReplaceAllString(r.URL.Path, "/project/p/")]
+		path := projectPath.ReplaceAllString(r.URL.Path, "/project/p/")
+		body, ok := f.routes[r.Method+" "+path]
+		if !ok {
+			body, ok = f.routes[path]
+		}
 		status := f.failing[r.Method+" "+r.URL.Path]
 		f.mu.Unlock()
 		if !ok {
@@ -174,7 +178,7 @@ func TestViews_OneForEveryViewingAction(t *testing.T) {
 		}
 	}
 
-	writing := []string{"connection.check", "connection.delete", "schedule.run", "schedule.pause", "schedule.resume", "schedule.delete", "backup.restore"}
+	writing := []string{"connection.create", "connection.update", "connection.keyless", "connection.check", "connection.delete", "schedule.run", "schedule.pause", "schedule.resume", "schedule.delete", "backup.restore"}
 	for _, a := range action.All {
 		id := a.ID
 		if noun, isGet := strings.CutSuffix(id, ".get"); isGet {

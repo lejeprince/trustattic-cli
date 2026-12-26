@@ -156,6 +156,14 @@ func connectionsView(api client.ClientWithResponsesInterface) View {
 					return "", action.DeleteConnection(ctx, api, project, id)
 				}},
 		},
+		Forms: []FormAction{
+			{Key: "n", Label: "new", Action: action.Get("connection.create"), Start: func(ctx context.Context, project string, r Row) (Form, error) {
+				return connectionForm(ctx, api, project, r)
+			}},
+			{Key: "e", Label: "edit", Action: action.Get("connection.update"), OnRow: true, Start: func(ctx context.Context, project string, r Row) (Form, error) {
+				return connectionForm(ctx, api, project, r)
+			}},
+		},
 		Filters: []string{"provider_kind", "status"},
 		Fetch: inProject(func(ctx context.Context, q Query) (Page, error) {
 			// The table prints FAILED for STATUS_FAILED, so the filter takes both.

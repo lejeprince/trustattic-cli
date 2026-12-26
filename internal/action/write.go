@@ -43,6 +43,45 @@ func CheckConnection(ctx context.Context, api client.ClientWithResponsesInterfac
 	return resp.Body, nil
 }
 
+// KeylessSetup returns the values that set up a keyless connection to the provider; the API answers 400 for a provider without keyless setup.
+func KeylessSetup(ctx context.Context, api client.ClientWithResponsesInterface, slug, kind string) (client.ConnectionKeylessSetup, error) {
+	resp, err := api.ConnectionKeylessGetWithResponse(ctx, slug, &client.ConnectionKeylessGetParams{ProviderKind: kind})
+	if err != nil {
+		return client.ConnectionKeylessSetup{}, failed("keyless setup", err)
+	}
+	if err := cli.CheckStatus(resp.StatusCode(), resp.Body); err != nil {
+		return client.ConnectionKeylessSetup{}, fmt.Errorf("keyless setup: %w", err)
+	}
+	if resp.JSON200 == nil {
+		return client.ConnectionKeylessSetup{}, errors.New("keyless setup: the answer is not JSON")
+	}
+	return *resp.JSON200, nil
+}
+
+// CreateConnection saves a new connection and returns it. The API answers before it contacts the provider: the status is pending.
+func CreateConnection(ctx context.Context, api client.ClientWithResponsesInterface, slug string, body client.ConnectionPostJSONRequestBody) ([]byte, error) {
+	resp, err := api.ConnectionPostWithResponse(ctx, slug, &client.ConnectionPostParams{}, body)
+	if err != nil {
+		return nil, failed("create connection", err)
+	}
+	if err := cli.CheckStatus(resp.StatusCode(), resp.Body); err != nil {
+		return nil, fmt.Errorf("create connection: %w", err)
+	}
+	return resp.Body, nil
+}
+
+// UpdateConnection saves the name or the access data of a connection and returns it; what the body leaves out stays as it was.
+func UpdateConnection(ctx context.Context, api client.ClientWithResponsesInterface, slug string, id uuid.UUID, body client.ConnectionPutJSONRequestBody) ([]byte, error) {
+	resp, err := api.ConnectionPutWithResponse(ctx, slug, id, &client.ConnectionPutParams{}, body)
+	if err != nil {
+		return nil, failed("update connection", err)
+	}
+	if err := cli.CheckStatus(resp.StatusCode(), resp.Body); err != nil {
+		return nil, fmt.Errorf("update connection: %w", err)
+	}
+	return resp.Body, nil
+}
+
 // DeleteConnection removes the connection and its records from Trustattic.
 func DeleteConnection(ctx context.Context, api client.ClientWithResponsesInterface, slug string, id uuid.UUID) error {
 	resp, err := api.ConnectionDeleteWithResponse(ctx, slug, id, &client.ConnectionDeleteParams{})

@@ -37,6 +37,7 @@ const help = ` :       go to a screen, such as :projects
  Esc     back, or clear the filter
  r, p    run or restore, pause or resume the row
  c       check a connection
+ n, e    new connection, edit the connection
  ctrl+d  delete the row
  ?       this help
  :q      quit (ctrl+c too)`
@@ -221,6 +222,8 @@ func (m *Model) frame() string {
 	var prompt []string
 	if m.pending != nil {
 		prompt = strings.Split(ansi.Wrap(m.pendingText(), m.width, ""), "\n")
+	} else if m.form != nil {
+		prompt = strings.Split(ansi.Wrap(m.formText(), m.width, ""), "\n")
 	}
 	window := max(1, m.height-2-max(1, len(prompt)))
 	var title string
@@ -255,8 +258,13 @@ func (m *Model) frame() string {
 		}
 		var keys strings.Builder
 		for _, ra := range s.view.Actions {
-			if (!ra.Changes || !cli.ReadOnly()) && m.offered(ra) && s.cursor < len(rows) && ra.why(rows[s.cursor]) == "" {
+			if (!ra.Changes || !cli.ReadOnly()) && m.offered(ra.Action) && s.cursor < len(rows) && ra.why(rows[s.cursor]) == "" {
 				keys.WriteString("<" + ra.Key + "> " + ra.Label + "  ")
+			}
+		}
+		for _, fa := range s.view.Forms {
+			if !cli.ReadOnly() && m.offered(fa.Action) && (!fa.OnRow || s.cursor < len(rows)) {
+				keys.WriteString("<" + fa.Key + "> " + fa.Label + "  ")
 			}
 		}
 		footer = faint.Render(" " + keys.String() + "<enter> open  <d> details  <y> yaml  </> filter  <:> go to  <s> sort  <?> help")
