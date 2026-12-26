@@ -78,6 +78,18 @@ A filter is the API's own and can be repeated (`--status AVAILABLE --status FAIL
 A list returns every page, and `get <id>` of a connection, resource, schedule, backup or restore reads the whole list to find the item. Schedule history and tokens are not paged by the API
 and are shown whole.
 
+## Schedules
+
+```bash
+trustattic schedule create --name nightly --preset daily --tag env:prod \
+  --backup-type database=db_snapshot --retention-days 30 --retention-amount 7
+trustattic schedule create --all-resources --preset weekly --backup-type disk=snapshot --yes
+trustattic schedule update <id> --region europe-west --retention-days 60
+trustattic schedule update <id> --file patch.yaml
+```
+
+Resources are chosen with `--connection`, `--region`, `--provider-region`, `--resource-type`, `--tag` and `--resource-id`, each repeatable. A schedule that chooses nothing is refused: `--all-resources` says that it is meant to back up the whole project, and asks first. The frequency is `--preset hourly|daily|weekly|monthly` or `--cron`, in UTC, and the question shows the next three runs. `--file` (a path, or `-`) takes JSON or YAML in place of the flags; on `update` it is a merge patch, so what it leaves out stays and `null` removes a field. An update sends back every field the CLI does not know, and a paused schedule is not edited: `trustattic schedule resume <id>` first. In the app, `n` makes a schedule and `e` edits the one under the cursor.
+
 `-o table|json|yaml` picks the output: a table on a terminal, JSON when piped.
 In a table, control characters from the API are removed; JSON and YAML keep the
 data as the API sent it.

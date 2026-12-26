@@ -22,7 +22,6 @@ var skipped = map[string]string{
 	"ConnectionKeylessGet": "v0.3: keyless setup values for the connection form",
 	"ConnectionPost":       "v0.3: create a connection",
 	"ConnectionPut":        "v0.3: update a connection",
-	"SchedulePost":         "v0.3: create a schedule",
 
 	"BackupCopyGet":   "v1.0: list the copies of a backup",
 	"BackupCopyPost":  "v1.0: copy a backup",
@@ -105,6 +104,8 @@ func TestWriteActions_ConfirmationAsDesigned(t *testing.T) {
 		"schedule.pause":    {action.ConfirmYes, "schedule/manage"},
 		"schedule.resume":   {action.ConfirmNone, "schedule/manage"},
 		"schedule.delete":   {action.ConfirmYes, "schedule/manage"},
+		"schedule.create":   {action.ConfirmYes, "schedule/manage"},
+		"schedule.update":   {action.ConfirmYes, "schedule/manage"},
 		"backup.restore":    {action.ConfirmYes, action.ProjectManage},
 		"project.create":    {action.ConfirmNone, ""},
 		"project.update":    {action.ConfirmNone, ""},

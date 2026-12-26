@@ -175,7 +175,7 @@ func TestViews_OneForEveryViewingAction(t *testing.T) {
 	}
 
 	writing := []string{
-		"connection.check", "connection.delete", "schedule.run", "schedule.pause", "schedule.resume", "schedule.delete", "backup.restore",
+		"connection.check", "connection.delete", "schedule.run", "schedule.pause", "schedule.resume", "schedule.delete", "schedule.create", "schedule.update", "backup.restore",
 		"project.create", "project.update", "member.invite", "member.set", "member.remove", "member.leave",
 		"account.create", "account.update", "token.create", "token.revoke",
 	}
@@ -193,7 +193,8 @@ func TestViews_OneForEveryViewingAction(t *testing.T) {
 	}
 	for _, id := range writing {
 		require.True(t, slices.ContainsFunc(views, func(v View) bool {
-			return slices.ContainsFunc(v.Actions, func(ra RowAction) bool { return ra.Action.ID == id })
+			return slices.ContainsFunc(v.Actions, func(ra RowAction) bool { return ra.Action.ID == id }) ||
+				(v.Form != nil && (v.Form.Create.ID == id || v.Form.Update.ID == id))
 		}), "no screen has a key for %s", id)
 	}
 }

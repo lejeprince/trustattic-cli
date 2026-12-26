@@ -297,6 +297,7 @@ func schedulesView(api client.ClientWithResponsesInterface) View {
 					return "", action.DeleteSchedule(ctx, api, project, id)
 				}},
 		},
+		Form:    scheduleForm(api),
 		Filters: []string{"status"},
 		Fetch: inProject(func(ctx context.Context, q Query) (Page, error) {
 			return listPage(ctx, q, action.ScheduleFetch(api, q.Project, client.ScheduleGetParams{}, withFilters(q.Filters)))
