@@ -14,6 +14,7 @@ import (
 	"sync"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/stretchr/testify/require"
 	"github.com/trustattic/trustattic-cli/internal/action"
 	"github.com/trustattic/trustattic-cli/internal/client"
@@ -170,7 +171,7 @@ func TestViews_RequestPathAndFilters(t *testing.T) {
 	}{
 		{view: "projects", path: "/project"},
 		{view: "members", path: "/project/acme/accounts"},
-		{view: "connections", filter: "status", value: "FAILED", path: "/project/acme/connection"},
+		{view: "connections", filter: "status", value: "STATUS_FAILED", path: "/project/acme/connection"},
 		{view: "connections", filter: "provider_kind", value: "aws", path: "/project/acme/connection"},
 		{view: "resources", filter: "connection_id", value: connID, path: "/project/acme/resource"},
 		{view: "resources", filter: "tags", value: "env:prod", path: "/project/acme/resource"},
@@ -349,4 +350,75 @@ func TestActivityView_ProjectAnswerThatIsNotJSON(t *testing.T) {
 	_, err = viewNamed(t, api, "activity").Fetch(context.Background(), Query{Project: "shop", Page: 1, PerPage: 100})
 
 	require.Error(t, err)
+}
+
+func TestTable_ReadableCells(t *testing.T) {
+	const arn = "arn:aws:rds:ca-central-1:123456789012:db:orders-db"
+	for name, c := range map[string]struct {
+		view, doc  string
+		want, gone string
+	}{
+		"connection status":          {"connections", `{"status":"STATUS_FAILED"}`, " FAILED", "STATUS_"},
+		"database by its name":       {"backups", `{"provider_resource_id":"` + arn + `"}`, " orders-db", "arn:"},
+		"resource path by its name":  {"backups", `{"provider_resource_id":"/subscriptions/s/virtualMachines/web-1"}`, " web-1", "subscriptions"},
+		"plain id stays":             {"backups", `{"provider_resource_id":"i-0abc"}`, " i-0abc", "unknown"},
+		"backup of unknown resource": {"backups", `{"provider_resource_id":""}`, " unknown", "null"},
+		"restore by its name":        {"restores", `{"provider_resource_id":"` + arn + `"}`, " orders-db", "arn:"},
+		"time without microseconds":  {"backups", `{"created_at":"2026-12-10T19:29:15.55108Z"}`, " 2026-12-10T19:29:15Z", ".55108"},
+		"time that is not there":     {"tokens", `{"name":"ci","revoked_at":null}`, "ci", "0001-01-01"},
+		"text that is no time or id": {"resources", `{"name":"team/a:b"}`, "team/a:b", "unknown"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			api, _ := fullAPI(t)
+			v := viewNamed(t, api, c.view)
+			v.Fetch = func(context.Context, Query) (Page, error) {
+				return Page{Rows: []Row{row(t, c.doc)}, Total: 1}, nil
+			}
+			m := start(t, 200, 24, v)
+
+			require.Contains(t, frame(m), c.want)
+			require.NotContains(t, frame(m), c.gone)
+		})
+	}
+}
+
+func TestViews_ProviderIDColumnsAreNotSortable(t *testing.T) {
+	api, _ := fullAPI(t)
+
+	for _, v := range Views(api) {
+		for _, c := range v.Columns {
+			if c.ProviderID {
+				require.True(t, c.NoSort, "%s %s sorts by the full id but prints its last part", v.Name, c.Title)
+			}
+		}
+	}
+}
+
+func TestTable_TextFilterMatchesTheCellAndTheFullValue(t *testing.T) {
+	api, _ := fullAPI(t)
+	v := viewNamed(t, api, "backups")
+	v.Fetch = func(context.Context, Query) (Page, error) {
+		return Page{Rows: []Row{
+			row(t, `{"id":"1","provider_resource_id":"arn:aws:rds:eu-west-1:1:db:orders-db"}`),
+			row(t, `{"id":"2","provider_resource_id":""}`),
+		}, Total: 2}, nil
+	}
+
+	for filter, want := range map[string]string{"unknown": "2", "arn:aws:rds:eu-west-1:1:db:orders-db": "1", "orders": "1"} {
+		m := start(t, 200, 24, v)
+		typ(m, "/"+filter)
+		press(m, tea.KeyEnter)
+		rows := m.visible()
+		require.Len(t, rows, 1, filter)
+		require.Equal(t, want, rows[0]["id"], filter)
+	}
+}
+
+func TestConnectionsView_FiltersByTheStatusShown(t *testing.T) {
+	api, platform := fullAPI(t)
+
+	_, err := viewNamed(t, api, "connections").Fetch(context.Background(), Query{Project: "acme", Page: 1, PerPage: 100, Filters: map[string]string{"status": "FAILED"}})
+
+	require.NoError(t, err)
+	require.True(t, platform.has("/project/acme/connection", "status", "STATUS_FAILED"), "%v", platform.requests())
 }

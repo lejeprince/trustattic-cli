@@ -30,6 +30,8 @@ type Column struct {
 	Key string
 	// Status marks a status: coloured, with the word always printed.
 	Status bool
+	// ProviderID marks an id of the customer's cloud: only its last part is printed, unknown when it is empty.
+	ProviderID bool
 	// NoSort is set where the API does not sort by Key.
 	NoSort bool
 }
