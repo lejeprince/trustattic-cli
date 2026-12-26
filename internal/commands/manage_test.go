@@ -249,6 +249,17 @@ func TestAccountUpdate(t *testing.T) {
 		require.NoError(t, err)
 		require.JSONEq(t, `{"scope":[{"project_id":"`+id1+`","permissions":["project/view"]}]}`, changes(*calls)[0].Body)
 	})
+	t.Run("a scope with no permissions clears the project", func(t *testing.T) {
+		calls := writable(t, map[string]answer{
+			"GET /project/acme":   {200, `{"id":"` + id1 + `","slug":"acme","name":"Acme","active":true}`},
+			"PUT /account/" + id3: {202, `{}`},
+		})
+
+		_, err := execute(t, "account", "update", id3, "--scope", "acme=")
+
+		require.NoError(t, err)
+		require.JSONEq(t, `{"scope":[{"project_id":"`+id1+`","permissions":[]}]}`, changes(*calls)[0].Body)
+	})
 	t.Run("nothing to change", func(t *testing.T) {
 		calls := writable(t, map[string]answer{})
 

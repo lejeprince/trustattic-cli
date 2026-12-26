@@ -326,6 +326,20 @@ func TestForms_InviteAMember(t *testing.T) {
 	require.JSONEq(t, `{"email":"new@example.com","permissions":["project/view","connection/manage"]}`, got[0].Body)
 }
 
+func TestForms_InviteWithNoPermissionsSendsNothing(t *testing.T) {
+	m, platform := startApp(t, "shop")
+	goTo(m, "members")
+
+	typ(m, "i")
+	typ(m, "new@example.com")
+	press(m, tea.KeyEnter)
+	typ(m, ",")
+	press(m, tea.KeyEnter)
+
+	require.Empty(t, platform.changes())
+	require.Contains(t, footer(m), "at least one permission")
+}
+
 func TestForms_SetThePermissionsOfAMember(t *testing.T) {
 	m, platform := startApp(t, "shop")
 	goTo(m, "members")
@@ -339,6 +353,19 @@ func TestForms_SetThePermissionsOfAMember(t *testing.T) {
 	require.Equal(t, "PUT", got[0].Method)
 	require.Equal(t, "/project/shop/account/"+memberID, got[0].Path)
 	require.JSONEq(t, `{"permissions":["project/view","project/manage","connection/manage","schedule/manage"]}`, got[0].Body)
+}
+
+func TestForms_SetThePermissionsToNothingSendsNothing(t *testing.T) {
+	m, platform := startApp(t, "shop")
+	goTo(m, "members")
+
+	typ(m, "e")
+	backspaces(m, len("project/view,project/manage,connection/manage,schedule/manage"))
+	typ(m, ",")
+	press(m, tea.KeyEnter)
+
+	require.Empty(t, platform.changes(), "an empty list is what removes a member, and that asks for the name")
+	require.Contains(t, footer(m), "at least one permission")
 }
 
 func TestForms_RemoveAMemberAsksForTheName(t *testing.T) {
@@ -423,6 +450,22 @@ func TestForms_EditTheOwnProfileLeavesTheScopeAlone(t *testing.T) {
 	require.Equal(t, "PUT", got[0].Method)
 	require.Equal(t, "/account/"+meID, got[0].Path)
 	require.JSONEq(t, `{"name":"Jane","email":"jane@example.com"}`, got[0].Body)
+}
+
+func TestForms_EditAServiceAccountScopeToNothingClearsTheProject(t *testing.T) {
+	m, platform := startApp(t, "shop")
+	goTo(m, "accounts")
+
+	typ(m, "e")
+	press(m, tea.KeyEnter)
+	press(m, tea.KeyEnter)
+	typ(m, "shop=")
+	press(m, tea.KeyEnter)
+
+	got := platform.changes()
+	require.Len(t, got, 1)
+	require.Equal(t, "/account/"+meID, got[0].Path)
+	require.JSONEq(t, `{"name":"Jane","email":"jane@example.com","scope":[{"project_id":"`+shopID.String()+`","permissions":[]}]}`, got[0].Body)
 }
 
 func TestForms_NewTokenShowsTheKeyOnceAndCopiesIt(t *testing.T) {

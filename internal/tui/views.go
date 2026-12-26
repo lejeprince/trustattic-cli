@@ -499,6 +499,9 @@ func membersView(api client.ClientWithResponsesInterface) View {
 				},
 				Run: func(ctx context.Context, project string, _ Row, fields []string) (string, error) {
 					permissions := strings.FieldsFunc(fields[1], func(r rune) bool { return r == ',' || r == ' ' })
+					if len(permissions) == 0 {
+						return "", fmt.Errorf("%w: give at least one permission", cli.ErrUsage)
+					}
 					_, err := action.InviteMember(ctx, api, project, fields[0], permissions)
 					return "", err
 				}},
@@ -520,6 +523,9 @@ func membersView(api client.ClientWithResponsesInterface) View {
 						return "", err
 					}
 					permissions := strings.FieldsFunc(fields[0], func(r rune) bool { return r == ',' || r == ' ' })
+					if len(permissions) == 0 {
+						return "", fmt.Errorf("%w: give at least one permission; remove takes the access away", cli.ErrUsage)
+					}
 					_, err = action.SetMemberPermissions(ctx, api, project, id, permissions)
 					return "", err
 				}},
