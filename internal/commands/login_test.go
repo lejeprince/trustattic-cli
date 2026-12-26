@@ -10,7 +10,7 @@ import (
 )
 
 func TestLoginCommand_WithTokenFlag_StoresToken(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	isolate(t, "")
 
 	cmd := commands.NewLoginCommand()
 	cmd.SetOut(&bytes.Buffer{})
@@ -23,7 +23,7 @@ func TestLoginCommand_WithTokenFlag_StoresToken(t *testing.T) {
 }
 
 func TestLoginCommand_WithoutToken_ErrorsInNonInteractiveContext(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	isolate(t, "")
 
 	cmd := commands.NewLoginCommand()
 	cmd.SetOut(&bytes.Buffer{})
@@ -33,7 +33,7 @@ func TestLoginCommand_WithoutToken_ErrorsInNonInteractiveContext(t *testing.T) {
 }
 
 func TestLogoutCommand_ClearsToken(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	isolate(t, "")
 	require.NoError(t, cli.SaveConfig(cli.Config{Token: "svc-abc123"}))
 
 	cmd := commands.NewLogoutCommand()

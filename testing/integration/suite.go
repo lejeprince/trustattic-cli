@@ -125,7 +125,8 @@ func (s *BaseTestSuite) SetupSuite() {
 	// Token.MaskedKey and internal/services/token/service/token.go
 	// Generate, which returns the real issued key under that name) -
 	// subsequent reads of the token only ever show it masked.
-	s.Token = tokenResp.JSON201.MaskedKey
+	s.Require().NotNil(tokenResp.JSON201.MaskedKey, "creation returned no key")
+	s.Token = *tokenResp.JSON201.MaskedKey
 }
 
 func (s *BaseTestSuite) TearDownSuite() {

@@ -14,8 +14,11 @@ import (
 )
 
 const (
-	platformImage = "ghcr.io/trustattic/platform:v2.0.0-RC3"
-	cloudapiImage = "ghcr.io/trustattic/cloudapi:v0.2.1"
+	platformImage = "ghcr.io/trustattic/platform:v2.29.1"
+	cloudapiImage = "ghcr.io/trustattic/cloudapi:v0.18.0"
+
+	// cloudapiSessionKey is a test-only PASETO session key for cloudapi; it is not a secret.
+	cloudapiSessionKey = "nRgcmn3p3fQhWx3+zwPOazZdL7GsMPZq3Rh9Qkeafxg="
 
 	// issuerSecretKey is the same test/dev PASETO key platform's own
 	// docker-compose.yaml uses for ISSUER_SECRETKEY — it governs only
@@ -65,7 +68,11 @@ func Start(ctx context.Context, jwtPublicKeyPEM string) (*Stack, error) {
 			Networks:       []string{net.Name},
 			NetworkAliases: map[string][]string{net.Name: {"cloudapi"}},
 			ExposedPorts:   []string{"50051/tcp"},
-			WaitingFor:     wait.ForListeningPort("50051/tcp"),
+			Env: map[string]string{
+				"SESSION_KEY": cloudapiSessionKey,
+				"AUTH_MODE":   "warn",
+			},
+			WaitingFor: wait.ForListeningPort("50051/tcp"),
 		},
 		Started: true,
 	})
@@ -73,26 +80,29 @@ func Start(ctx context.Context, jwtPublicKeyPEM string) (*Stack, error) {
 		return nil, fmt.Errorf("start cloudapi: %w", err)
 	}
 
+	// platform's api command does not migrate; apply the schema once before it starts.
+	migrateC, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
+		ContainerRequest: testcontainers.ContainerRequest{
+			Image:      platformImage,
+			Cmd:        []string{"migrate"},
+			Networks:   []string{net.Name},
+			Env:        platformEnv(jwtPublicKeyPEM),
+			WaitingFor: wait.ForExit().WithExitTimeout(2 * time.Minute),
+		},
+		Started: true,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("migrate platform: %w", err)
+	}
+	_ = migrateC.Terminate(ctx)
+
 	platformC, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
 		ContainerRequest: testcontainers.ContainerRequest{
 			Image:        platformImage,
 			Cmd:          []string{"api"},
 			Networks:     []string{net.Name},
 			ExposedPorts: []string{"8080/tcp"},
-			Env: map[string]string{
-				"DB_SOURCE":             "postgres://platform:platform@postgres:5432/platform?sslmode=disable",
-				"DB_MIGRATIONSDIR":      "/var/run/ko/migrations",
-				"JOB_SERVICE":           "river",
-				"JOB_DBSOURCE":          "postgres://platform:platform@postgres:5432/platform?sslmode=disable",
-				"TOKENCIPHER_KEY":       "N1PCdw3M2B1TfJhoaY2mL736p2vCUc47",
-				"CONNECTIONCIPHER_KEY":  "N1PCdw3M2B1TfJhoaY2mL736p2vCUc47",
-				"TOKENIZER_0_KIND":      "jwt",
-				"TOKENIZER_0_PUBLICKEY": jwtPublicKeyPEM,
-				"ISSUER_KIND":           "paseto",
-				"ISSUER_SECRETKEY":      issuerSecretKey,
-				"CLOUDAPI_URL":          "cloudapi:50051",
-				"LOGLEVEL":              "debug",
-			},
+			Env:          platformEnv(jwtPublicKeyPEM),
 			WaitingFor: wait.ForHTTP("/api/v2/healthcheck").
 				WithPort("8080/tcp").
 				WithStartupTimeout(60 * time.Second),
@@ -127,4 +137,25 @@ func (s *Stack) Terminate(ctx context.Context) {
 	_ = s.cloudapi.Terminate(ctx)
 	_ = s.pg.Terminate(ctx)
 	_ = s.net.Remove(ctx)
+}
+
+// platformEnv is the configuration shared by platform's migrate and api commands.
+func platformEnv(jwtPublicKeyPEM string) map[string]string {
+	return map[string]string{
+		"DB_SOURCE":             "postgres://platform:platform@postgres:5432/platform?sslmode=disable",
+		"DB_MIGRATIONSDIR":      "/var/run/ko/migrations",
+		"JOB_SERVICE":           "river",
+		"JOB_DBSOURCE":          "postgres://platform:platform@postgres:5432/platform?sslmode=disable",
+		"TOKENCIPHER_KEY":       "N1PCdw3M2B1TfJhoaY2mL736p2vCUc47",
+		"CONNECTIONCIPHER_KEY":  "N1PCdw3M2B1TfJhoaY2mL736p2vCUc47",
+		"TOKENIZER_0_KIND":      "jwt",
+		"TOKENIZER_0_PUBLICKEY": jwtPublicKeyPEM,
+		// Service-account tokens are issued as PASETO; platform reads its own key here to accept them.
+		"TOKENIZER_1_KIND":      "paseto",
+		"TOKENIZER_1_PUBLICKEY": issuerSecretKey,
+		"ISSUER_KIND":           "paseto",
+		"ISSUER_SECRETKEY":      issuerSecretKey,
+		"CLOUDAPI_URL":          "cloudapi:50051",
+		"LOGLEVEL":              "debug",
+	}
 }
