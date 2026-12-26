@@ -174,16 +174,28 @@ func TestViews_OneForEveryViewingAction(t *testing.T) {
 		}
 	}
 
-	writing := []string{"connection.check", "connection.delete", "schedule.run", "schedule.pause", "schedule.resume", "schedule.delete", "schedule.create", "schedule.update", "backup.restore"}
+	writing := []string{
+		"connection.check", "connection.delete", "schedule.run", "schedule.pause", "schedule.resume", "schedule.delete", "schedule.create", "schedule.update", "backup.restore",
+		"project.create", "project.update", "member.invite", "member.set", "member.remove", "member.leave",
+		"account.create", "account.update", "token.create", "token.revoke",
+	}
+	// A command only: the forms name the permissions in their prompts.
+	commandOnly := []string{"permission.list"}
 	for _, a := range action.All {
 		id := a.ID
 		if noun, isGet := strings.CutSuffix(id, ".get"); isGet {
 			id = noun + ".list"
 		}
-		if slices.Contains(writing, a.ID) {
+		if slices.Contains(writing, a.ID) || slices.Contains(commandOnly, a.ID) {
 			continue
 		}
 		require.True(t, slices.ContainsFunc(views, func(v View) bool { return v.Action == id }), "no screen shows %s", a.ID)
+	}
+	for _, id := range writing {
+		require.True(t, slices.ContainsFunc(views, func(v View) bool {
+			return slices.ContainsFunc(v.Actions, func(ra RowAction) bool { return ra.Action.ID == id }) ||
+				(v.Form != nil && (v.Form.Create.ID == id || v.Form.Update.ID == id))
+		}), "no screen has a key for %s", id)
 	}
 }
 

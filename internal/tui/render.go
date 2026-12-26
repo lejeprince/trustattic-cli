@@ -38,7 +38,8 @@ const help = ` :       go to a screen, such as :projects
  r, p    run or restore, pause or resume the row
  n, e    new, edit the schedule under the row
  c       check a connection
- ctrl+d  delete the row
+ n, e    new item, edit the row (invite on members, leave on members: i, l)
+ ctrl+d  delete, remove or revoke the row
  ?       this help
  :q      quit (ctrl+c too)`
 
@@ -51,6 +52,11 @@ func clean(s string) string {
 		}
 		return r
 	}, s)
+}
+
+// rowName is what a person types to confirm an action on the row: its name, or its account's name, or its account's email.
+func rowName(r Row) string {
+	return cmp.Or(text(r["name"]), text(lookup(r, "account.name")), text(lookup(r, "account.email")))
 }
 
 // text is a field of a row as one line of cleaned text.
@@ -229,6 +235,9 @@ func (m *Model) frame() string {
 	var title string
 	var body []string
 	footer := faint.Render(" <esc> back  <up/down> scroll")
+	if m.copy != "" {
+		footer = faint.Render(" <c> copy  <esc> back  <up/down> scroll")
+	}
 	if m.mode == modeText {
 		title = " " + bold.Render(m.textTitle)
 		body = strings.Split(m.viewport.View(), "\n")
@@ -258,7 +267,7 @@ func (m *Model) frame() string {
 		}
 		var keys strings.Builder
 		for _, ra := range s.view.Actions {
-			if (!ra.Changes || !cli.ReadOnly()) && m.offered(ra) && s.cursor < len(rows) && ra.why(rows[s.cursor]) == "" {
+			if row, hasRow := m.rowFor(ra); hasRow && (!ra.Changes || !cli.ReadOnly()) && m.offered(ra) && ra.why(row) == "" {
 				keys.WriteString("<" + ra.Key + "> " + ra.Label + "  ")
 			}
 		}

@@ -33,6 +33,15 @@ func rowID(r Row) (uuid.UUID, error) {
 	return id, nil
 }
 
+// accountRowID is the id of the account of a row of the members or the accounts screen.
+func accountRowID(r Row) (uuid.UUID, error) {
+	id, err := uuid.Parse(text(lookup(r, "account.id")))
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("account id: %w", err)
+	}
+	return id, nil
+}
+
 // Views is every screen of the app, in the order of the design.
 func Views(api client.ClientWithResponsesInterface) []View {
 	return []View{
@@ -112,6 +121,23 @@ func ProjectsView(api client.ClientWithResponsesInterface) View {
 			{Title: "NAME", Key: "name"},
 			{Title: "SLUG", Key: "slug"},
 			{Title: "ACTIVE", Key: "active"},
+		},
+		Actions: []RowAction{
+			{Key: "n", Label: "new", Noun: "project", Action: action.Get("project.create"), Changes: true, Create: true,
+				Form: []Field{{Prompt: "Name: ", Required: true}, {Prompt: "Logo URL (optional): "}},
+				Run: func(ctx context.Context, _ string, _ Row, fields []string) (string, error) {
+					_, err := action.CreateProject(ctx, api, client.ProjectInput{Name: &fields[0], LogoUrl: action.Optional(fields[1])})
+					return "", err
+				}},
+			{Key: "e", Label: "edit", Noun: "project", Action: action.Get("project.update"), Changes: true,
+				Form: []Field{
+					{Prompt: "Name: ", Required: true, Initial: func(r Row) string { return text(r["name"]) }},
+					{Prompt: "Logo URL (optional): ", Initial: func(r Row) string { return text(r["logo_url"]) }},
+				},
+				Run: func(ctx context.Context, _ string, r Row, fields []string) (string, error) {
+					_, err := action.UpdateProject(ctx, api, text(r["slug"]), client.ProjectInput{Name: &fields[0], LogoUrl: action.Optional(fields[1])})
+					return "", err
+				}},
 		},
 		Fetch: func(ctx context.Context, q Query) (Page, error) {
 			return listPage(ctx, q, action.ProjectFetch(api, withFilters(q.Filters)))
@@ -466,6 +492,61 @@ func membersView(api client.ClientWithResponsesInterface) View {
 			{Title: "TYPE", Key: "account.type", NoSort: true},
 			{Title: "STATUS", Key: "account.status", Status: true, NoSort: true},
 		},
+		Actions: []RowAction{
+			{Key: "i", Label: "invite", Noun: "member", Action: action.Get("member.invite"), Changes: true, Create: true,
+				Form: []Field{
+					{Prompt: "Email: ", Required: true},
+					{Prompt: "Permissions, separated by commas, such as project/view,project/manage: ", Required: true},
+				},
+				Run: func(ctx context.Context, project string, _ Row, fields []string) (string, error) {
+					permissions := strings.FieldsFunc(fields[1], func(r rune) bool { return r == ',' || r == ' ' })
+					if len(permissions) == 0 {
+						return "", fmt.Errorf("%w: give at least one permission", cli.ErrUsage)
+					}
+					_, err := action.InviteMember(ctx, api, project, fields[0], permissions)
+					return "", err
+				}},
+			{Key: "e", Label: "edit", Noun: "permissions", Action: action.Get("member.set"), Changes: true,
+				Form: []Field{{Prompt: "Permissions, separated by commas: ", Required: true, Initial: func(r Row) string {
+					var names []string
+					scopes, _ := r["permissions_scope"].([]any)
+					for _, scope := range scopes {
+						granted, _ := scope.(map[string]any)["permissions"].([]any)
+						for _, permission := range granted {
+							names = append(names, text(permission))
+						}
+					}
+					return strings.Join(names, ",")
+				}}},
+				Run: func(ctx context.Context, project string, r Row, fields []string) (string, error) {
+					id, err := accountRowID(r)
+					if err != nil {
+						return "", err
+					}
+					permissions := strings.FieldsFunc(fields[0], func(r rune) bool { return r == ',' || r == ' ' })
+					if len(permissions) == 0 {
+						return "", fmt.Errorf("%w: give at least one permission; remove takes the access away", cli.ErrUsage)
+					}
+					_, err = action.SetMemberPermissions(ctx, api, project, id, permissions)
+					return "", err
+				}},
+			{Key: "ctrl+d", Label: "remove", Noun: "member", Action: action.Get("member.remove"), Changes: true,
+				Run: func(ctx context.Context, project string, r Row, _ []string) (string, error) {
+					id, err := accountRowID(r)
+					if err != nil {
+						return "", err
+					}
+					return "", action.RemoveMember(ctx, api, project, id)
+				}},
+			{Key: "l", Label: "leave", Noun: "project", Action: action.Get("member.leave"), Changes: true, Create: true,
+				Run: func(ctx context.Context, project string, _ Row, _ []string) (string, error) {
+					own, err := action.OwnAccount(ctx, api)
+					if err != nil {
+						return "", err
+					}
+					return "", action.RemoveMember(ctx, api, project, own.Account.Id)
+				}},
+		},
 		Fetch: inProject(func(ctx context.Context, q Query) (Page, error) {
 			return listPage(ctx, q, action.MemberFetch(api, q.Project, withFilters(q.Filters)))
 		}),
@@ -483,6 +564,39 @@ func accountsView(api client.ClientWithResponsesInterface) View {
 			{Title: "EMAIL", Key: "account.email", NoSort: true},
 			{Title: "TYPE", Key: "account.type", NoSort: true},
 			{Title: "STATUS", Key: "account.status", Status: true, NoSort: true},
+		},
+		Actions: []RowAction{
+			{Key: "n", Label: "new", Noun: "service account", Action: action.Get("account.create"), Changes: true, Create: true,
+				Form: []Field{
+					{Prompt: "Name: ", Required: true},
+					{Prompt: "What it may do, as slug=permission,permission separated by spaces: ", Required: true},
+				},
+				Run: func(ctx context.Context, _ string, _ Row, fields []string) (string, error) {
+					input, err := action.AccountInput(ctx, api, fields[0], "", strings.Fields(fields[1]))
+					if err != nil {
+						return "", err
+					}
+					_, err = action.CreateAccount(ctx, api, input)
+					return "", err
+				}},
+			{Key: "e", Label: "edit", Noun: "account", Action: action.Get("account.update"), Changes: true,
+				Form: []Field{
+					{Prompt: "Name: ", Required: true, Initial: func(r Row) string { return text(lookup(r, "account.name")) }},
+					{Prompt: "Email (optional): ", Initial: func(r Row) string { return text(lookup(r, "account.email")) }},
+					{Prompt: "What a service account may do, as slug=permission,permission separated by spaces; empty keeps it: "},
+				},
+				Run: func(ctx context.Context, _ string, r Row, fields []string) (string, error) {
+					id, err := accountRowID(r)
+					if err != nil {
+						return "", err
+					}
+					input, err := action.AccountInput(ctx, api, fields[0], fields[1], strings.Fields(fields[2]))
+					if err != nil {
+						return "", err
+					}
+					_, err = action.UpdateAccount(ctx, api, id, input)
+					return "", err
+				}},
 		},
 		Filters: []string{"type"},
 		Fetch: func(ctx context.Context, q Query) (Page, error) {
@@ -506,20 +620,51 @@ func tokensView(api client.ClientWithResponsesInterface) View {
 			{Title: "EXPIRES", Key: "expire_at", NoSort: true},
 			{Title: "REVOKED", Key: "revoked_at"},
 		},
+		Actions: []RowAction{
+			{Key: "n", Label: "new", Noun: "token", Action: action.Get("token.create"), Changes: true, Create: true, Copy: true,
+				Form: []Field{
+					{Prompt: "Name (optional): "},
+					{Prompt: "Expires, such as 2027-01-31 or 2027-01-31T12:00:00Z: ", Required: true},
+				},
+				Run: func(ctx context.Context, _ string, r Row, fields []string) (string, error) {
+					expiry, err := action.ParseExpiry(fields[1])
+					if err != nil {
+						return "", err
+					}
+					id, err := action.TokenAccountID(ctx, api, text(r["account_id"]))
+					if err != nil {
+						return "", err
+					}
+					body, err := action.CreateToken(ctx, api, id, action.Optional(fields[0]), expiry)
+					if err != nil {
+						return "", err
+					}
+					var created struct {
+						Key string `json:"masked_key"`
+					}
+					if err := json.Unmarshal(body, &created); err != nil || created.Key == "" {
+						return "", errors.New("the token was created, but the answer has no key: it cannot be shown again")
+					}
+					return created.Key, nil
+				}},
+			{Key: "ctrl+d", Label: "revoke", Noun: "token", Action: action.Get("token.revoke"), Changes: true,
+				Run: func(ctx context.Context, _ string, r Row, _ []string) (string, error) {
+					tokenID, err := rowID(r)
+					if err != nil {
+						return "", err
+					}
+					accountID, err := uuid.Parse(text(r["account_id"]))
+					if err != nil {
+						return "", fmt.Errorf("account id: %w", err)
+					}
+					return "", action.RevokeToken(ctx, api, accountID, tokenID)
+				}},
+		},
 		Filters: []string{"account_id"},
 		Fetch: func(ctx context.Context, q Query) (Page, error) {
-			var id uuid.UUID
-			if given := q.Filters["account_id"]; given != "" {
-				var err error
-				if id, err = uuid.Parse(given); err != nil {
-					return Page{}, fmt.Errorf("account_id: %w", err)
-				}
-			} else {
-				own, err := action.OwnAccount(ctx, api)
-				if err != nil {
-					return Page{}, err
-				}
-				id = own.Account.Id
+			id, err := action.TokenAccountID(ctx, api, q.Filters["account_id"])
+			if err != nil {
+				return Page{}, err
 			}
 			filters := maps.Clone(q.Filters)
 			delete(filters, "account_id")
