@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"os"
 
 	"github.com/spf13/cobra"
 )
@@ -26,11 +27,22 @@ func NewRootCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			_, err = ParseMode(out)
-			return err
+			if _, err = ParseMode(out); err != nil {
+				return err
+			}
+			readonly, err := cmd.Flags().GetBool("readonly")
+			if err != nil {
+				return err
+			}
+			if readonly {
+				// The transport and the app's header read the variable, so the flag and the variable are one switch.
+				return os.Setenv("TRUSTATTIC_READONLY", "1")
+			}
+			return nil
 		},
 	}
 	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return fmt.Errorf("%w: %w", ErrUsage, err) })
+	root.PersistentFlags().Bool("readonly", false, "stop every change before a request is sent (also TRUSTATTIC_READONLY=1)")
 	root.PersistentFlags().StringP("output", "o", "", `output format: "table", "json" or "yaml" (default: table on a terminal, json when piped)`)
 	return root
 }

@@ -81,7 +81,24 @@ and are shown whole.
 In a table, control characters from the API are removed; JSON and YAML keep the
 data as the API sent it.
 
-Exit codes: `0` done, `1` the API or the network failed, `2` wrong usage, `3` not
+Actions on what exists:
+
+| Command | Asks first |
+|---|---|
+| `connection check <id>` | no |
+| `connection delete <id>` | yes: type the name |
+| `schedule run <id>` | yes: it creates backups and costs money |
+| `schedule pause <id>`, `schedule delete <id>` | yes |
+| `schedule resume <id>` | no |
+| `backup restore <id> [--advanced field=value]` | yes |
+
+An action that asks needs `--yes`, or an answer at a terminal; without either it exits with `2`.
+`--readonly` (or `TRUSTATTIC_READONLY=1`; any value that is not clearly off, such as `0` or `false`, turns it on) stops every change before a request is sent. `connection check` still runs: it reads the credentials and changes nothing you configured.
+A write that times out says the result is unknown: look at the list before you try again.
+A schedule that has run cannot be deleted; pause it. `--advanced` takes the API's own fields of a restore:
+`name`, `zone`, `volume_type`, `kms_key_id`, `size_gb`, `iops`, `throughput_mibps` (disk) or `network_ref` (database).
+
+Exit codes: `0` done, `1` the API or the network failed, `2` wrong usage or a missing `--yes`, `3` not
 signed in, `4` no permission.
 
 `TRUSTATTIC_API_URL` overrides the API base URL (default

@@ -13,6 +13,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/trustattic/trustattic-cli/internal/cli"
 )
 
 var (
@@ -34,6 +35,9 @@ const help = ` :       go to a screen, such as :projects
  y       the row as YAML
  s, S    sort by the next column, reverse the order
  Esc     back, or clear the filter
+ r, p    run or restore, pause or resume the row
+ c       check a connection
+ ctrl+d  delete the row
  ?       this help
  :q      quit (ctrl+c too)`
 
@@ -207,10 +211,18 @@ func (m *Model) frame() string {
 	if m.project != "" {
 		project = "project: " + clean(m.project) + "  " + clean(m.permissions)
 	}
-	left := ansi.Truncate(" "+bold.Render("Trustattic")+"  "+clean(m.account)+"   "+project, max(0, m.width-lipgloss.Width(apiStatus)-2), "…")
+	readOnly := ""
+	if cli.ReadOnly() {
+		readOnly = " " + lipgloss.NewStyle().Foreground(statusRed).Bold(true).Render("READ-ONLY")
+	}
+	left := ansi.Truncate(" "+bold.Render("Trustattic")+readOnly+"  "+clean(m.account)+"   "+project, max(0, m.width-lipgloss.Width(apiStatus)-2), "…")
 	header := left + strings.Repeat(" ", max(1, m.width-lipgloss.Width(left)-lipgloss.Width(apiStatus)-1)) + apiStatus
 
-	window := max(1, m.height-3)
+	var prompt []string
+	if m.pending != nil {
+		prompt = strings.Split(ansi.Wrap(m.pendingText(), m.width, ""), "\n")
+	}
+	window := max(1, m.height-2-max(1, len(prompt)))
 	var title string
 	var body []string
 	footer := faint.Render(" <esc> back  <up/down> scroll")
@@ -241,7 +253,13 @@ func (m *Model) frame() string {
 				title += "  refreshed " + age.String() + " ago"
 			}
 		}
-		footer = faint.Render(" <enter> open  <d> details  <y> yaml  </> filter  <:> go to  <s> sort  <?> help")
+		var keys strings.Builder
+		for _, ra := range s.view.Actions {
+			if (!ra.Changes || !cli.ReadOnly()) && m.offered(ra) && s.cursor < len(rows) && ra.why(rows[s.cursor]) == "" {
+				keys.WriteString("<" + ra.Key + "> " + ra.Label + "  ")
+			}
+		}
+		footer = faint.Render(" " + keys.String() + "<enter> open  <d> details  <y> yaml  </> filter  <:> go to  <s> sort  <?> help")
 
 		switch {
 		case !s.loaded && s.err != nil:
@@ -260,11 +278,15 @@ func (m *Model) frame() string {
 		footer = " " + clean(m.message)
 	}
 
+	foot := []string{footer}
+	if len(prompt) > 0 {
+		foot = prompt
+	}
 	lines := append([]string{header, title}, body[:min(len(body), window)]...)
-	for len(lines) < m.height-1 {
+	for len(lines) < m.height-len(foot) {
 		lines = append(lines, "")
 	}
-	lines = append(lines, footer)
+	lines = append(lines, foot...)
 	for i, line := range lines {
 		lines[i] = ansi.Truncate(line, m.width, "…")
 	}

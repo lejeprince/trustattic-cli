@@ -12,10 +12,17 @@ import (
 // startApp opens the app on the fake platform, with the config in a temporary home.
 func startApp(t *testing.T, project string) (*Model, *fake) {
 	t.Helper()
+	return startAppWith(t, project, func(*fake) {})
+}
+
+// startAppWith is startApp after setup has changed what the fake platform answers.
+func startAppWith(t *testing.T, project string, setup func(*fake)) (*Model, *fake) {
+	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", home)
 	api, platform := fullAPI(t)
+	setup(platform)
 	m := NewApp(api, project)
 	send(m, tea.WindowSizeMsg{Width: 160, Height: 30})
 	settle(m, m.Init())

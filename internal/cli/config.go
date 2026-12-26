@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 
 	"gopkg.in/yaml.v3"
 )
@@ -105,4 +106,11 @@ func ResolveAPIURL() string {
 		return v
 	}
 	return DefaultAPIURL
+}
+
+// ReadOnly tells whether read-only mode is on: any value of TRUSTATTIC_READONLY except empty, 0, f, false and the like. A value that is not clearly off turns it on, so a mistake never leaves changes open.
+func ReadOnly() bool {
+	value := os.Getenv("TRUSTATTIC_READONLY")
+	on, err := strconv.ParseBool(value)
+	return value != "" && (err != nil || on)
 }

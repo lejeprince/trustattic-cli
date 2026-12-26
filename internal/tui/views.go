@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -22,6 +23,15 @@ var (
 	errNoProject  = errors.New("no project is open: open one on :projects")
 	errNoSchedule = errors.New("runs belong to a schedule: open one on :schedules, or filter with /schedule_id=<id>")
 )
+
+// rowID is the id of a row as a UUID.
+func rowID(r Row) (uuid.UUID, error) {
+	id, err := uuid.Parse(text(r["id"]))
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("row id: %w", err)
+	}
+	return id, nil
+}
 
 // Views is every screen of the app, in the order of the design.
 func Views(api client.ClientWithResponsesInterface) []View {
@@ -120,6 +130,32 @@ func connectionsView(api client.ClientWithResponsesInterface) View {
 			{Title: "PROVIDER", Key: "provider_kind", NoSort: true},
 			{Title: "STATUS", Key: "status", Status: true},
 		},
+		Actions: []RowAction{
+			{Key: "c", Label: "check", Noun: "connection", Action: action.Get("connection.check"),
+				Run: func(ctx context.Context, project string, r Row, _ []string) (string, error) {
+					id, err := rowID(r)
+					if err != nil {
+						return "", err
+					}
+					body, err := action.CheckConnection(ctx, api, project, id)
+					if err != nil {
+						return "", err
+					}
+					var report Row
+					if err := json.Unmarshal(body, &report); err != nil {
+						return "", fmt.Errorf("parse report: %w", err)
+					}
+					return details(report, nil), nil
+				}},
+			{Key: "ctrl+d", Label: "delete", Noun: "connection", Action: action.Get("connection.delete"), Changes: true,
+				Run: func(ctx context.Context, project string, r Row, _ []string) (string, error) {
+					id, err := rowID(r)
+					if err != nil {
+						return "", err
+					}
+					return "", action.DeleteConnection(ctx, api, project, id)
+				}},
+		},
 		Filters: []string{"provider_kind", "status"},
 		Fetch: inProject(func(ctx context.Context, q Query) (Page, error) {
 			// The table prints FAILED for STATUS_FAILED, so the filter takes both.
@@ -189,6 +225,52 @@ func schedulesView(api client.ClientWithResponsesInterface) View {
 			{Title: "LAST RUN", Key: "last_run"},
 			{Title: "DELETED CONNECTIONS", Key: "missing_connection_ids", NoSort: true},
 		},
+		Actions: []RowAction{
+			{Key: "r", Label: "run", Noun: "schedule", Action: action.Get("schedule.run"), Changes: true,
+				Run: func(ctx context.Context, project string, r Row, _ []string) (string, error) {
+					id, err := rowID(r)
+					if err != nil {
+						return "", err
+					}
+					return "", action.RunSchedule(ctx, api, project, id)
+				}},
+			{Key: "p", Label: "pause", Noun: "schedule", Action: action.Get("schedule.pause"), Changes: true,
+				Unavailable: func(r Row) string {
+					if r["status"] != "ENABLED" {
+						return "The schedule is not enabled"
+					}
+					return ""
+				},
+				Run: func(ctx context.Context, project string, r Row, _ []string) (string, error) {
+					id, err := rowID(r)
+					if err != nil {
+						return "", err
+					}
+					return "", action.SetScheduleStatus(ctx, api, project, id, client.DISABLED)
+				}},
+			{Key: "p", Label: "resume", Noun: "schedule", Action: action.Get("schedule.resume"), Changes: true,
+				Unavailable: func(r Row) string {
+					if r["status"] != "DISABLED" {
+						return "The schedule is not paused"
+					}
+					return ""
+				},
+				Run: func(ctx context.Context, project string, r Row, _ []string) (string, error) {
+					id, err := rowID(r)
+					if err != nil {
+						return "", err
+					}
+					return "", action.SetScheduleStatus(ctx, api, project, id, client.ENABLED)
+				}},
+			{Key: "ctrl+d", Label: "delete", Noun: "schedule", Action: action.Get("schedule.delete"), Changes: true, Instead: "schedule.pause",
+				Run: func(ctx context.Context, project string, r Row, _ []string) (string, error) {
+					id, err := rowID(r)
+					if err != nil {
+						return "", err
+					}
+					return "", action.DeleteSchedule(ctx, api, project, id)
+				}},
+		},
 		Filters: []string{"status"},
 		Fetch: inProject(func(ctx context.Context, q Query) (Page, error) {
 			return listPage(ctx, q, action.ScheduleFetch(api, q.Project, client.ScheduleGetParams{}, withFilters(q.Filters)))
@@ -240,6 +322,22 @@ func backupsView(api client.ClientWithResponsesInterface) View {
 			{Title: "RESTORABLE", Key: "restorable"},
 			{Title: "CREATED", Key: "created_at"},
 		},
+		Actions: []RowAction{
+			{Key: "r", Label: "restore", Noun: "backup", Action: action.Get("backup.restore"), Changes: true, Advanced: true,
+				Unavailable: func(r Row) string { return action.NotRestorable(r) },
+				Run: func(ctx context.Context, project string, r Row, fields []string) (string, error) {
+					body, err := action.RestoreBody(fields)
+					if err != nil {
+						return "", err
+					}
+					id, err := rowID(r)
+					if err != nil {
+						return "", err
+					}
+					_, err = action.RestoreBackup(ctx, api, project, id, body)
+					return "", err
+				}},
+		},
 		Filters: []string{"schedule_id", "resource_id", "connection_id", "run_id", "backup_type", "status"},
 		Fetch: inProject(func(ctx context.Context, q Query) (Page, error) {
 			if run := q.Filters["run_id"]; run != "" && uuid.Validate(run) != nil {
@@ -268,23 +366,7 @@ func backupsView(api client.ClientWithResponsesInterface) View {
 			return Target{Screen: "restores", Scope: map[string]string{"backup_id": text(r["id"])}}
 		},
 		Explain: func(r Row) map[string]string {
-			reason := "This backup can be restored"
-			switch status, _ := r["status"].(string); {
-			case status == "FAILED":
-				reason = "The backup failed"
-			case status == "DELETED":
-				reason = "The backup was deleted"
-			case status == "MISSING":
-				reason = "The backup is missing in the cloud"
-			case status != "AVAILABLE":
-				reason = "The backup isn't ready yet"
-			case r["restorable"] == true:
-			case r["created_internally"] == true && text(r["last_seen_at"]) == "":
-				reason = "No scan has checked this backup for restore yet"
-			default:
-				reason = "The connection is down or not allowed to restore this backup"
-			}
-			return map[string]string{"restore": reason}
+			return map[string]string{"restore": cmp.Or(action.NotRestorable(r), "This backup can be restored")}
 		},
 	}
 }

@@ -1,6 +1,10 @@
 package commands
 
 import (
+	"encoding/json"
+	"fmt"
+
+	"github.com/google/uuid"
 	"github.com/spf13/cobra"
 
 	"github.com/trustattic/trustattic-cli/internal/action"
@@ -8,10 +12,11 @@ import (
 	"github.com/trustattic/trustattic-cli/internal/client"
 )
 
-// NewBackupCommand builds `trustattic backup`: list and get.
+// NewBackupCommand builds `trustattic backup`: list, get and restore.
 func NewBackupCommand() *cobra.Command {
 	var project, status string
-	var backupTypes []string
+	var backupTypes, advanced []string
+	var yes bool
 	var scheduleIDs, resourceIDs, connectionIDs, runIDs uuidList
 	backup := group("backup", "Backups")
 	backup.PersistentFlags().StringVar(&project, "project", "", projectUsage)
@@ -58,6 +63,54 @@ func NewBackupCommand() *cobra.Command {
 			return showOne(cmd, action.BackupFetch(api, slug, client.BackupGetParams{}), args[0])
 		},
 	})
+
+	restore := &cobra.Command{
+		Use:     "restore <id>",
+		Short:   "Restore a backup that can be restored",
+		Args:    cli.Args(cobra.ExactArgs(1)),
+		PreRunE: refuseInReadOnly,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			id, err := uuid.Parse(args[0])
+			if err != nil {
+				return fmt.Errorf("%w: backup id: %w", cli.ErrUsage, err)
+			}
+			body, err := action.RestoreBody(advanced)
+			if err != nil {
+				return err
+			}
+			api, slug, err := scoped(project)
+			if err != nil {
+				return err
+			}
+			all, err := action.ListAll(cmd.Context(), action.BackupFetch(api, slug, client.BackupGetParams{}))
+			if err != nil {
+				return fmt.Errorf("list: %w", err)
+			}
+			found, err := action.Find(all, args[0])
+			if err != nil {
+				return err
+			}
+			var row map[string]any
+			if err := json.Unmarshal(found, &row); err != nil {
+				return fmt.Errorf("parse backup: %w", err)
+			}
+			if reason := action.NotRestorable(row); reason != "" {
+				return fmt.Errorf("backup %s cannot be restored: %s", args[0], reason)
+			}
+
+			if err := confirm(cmd, action.Get("backup.restore"), yes, "Restore backup "+args[0]+"?", ""); err != nil {
+				return err
+			}
+			restored, err := action.RestoreBackup(cmd.Context(), api, slug, id, body)
+			if err != nil {
+				return err
+			}
+			return show(cmd, restored)
+		},
+	}
+	restore.Flags().BoolVar(&yes, "yes", false, "restore without asking")
+	restore.Flags().StringArrayVar(&advanced, "advanced", nil, "optional restore field as name=value, with the API's names: name, zone, volume_type, kms_key_id, size_gb, iops, throughput_mibps (disk) or network_ref (database); repeatable")
+	backup.AddCommand(restore)
 	return backup
 }
 
