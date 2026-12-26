@@ -234,7 +234,7 @@ func backupsView(api client.ClientWithResponsesInterface) View {
 		Action: "backup.list",
 		Columns: []Column{
 			{Title: "TYPE", Key: "backup_type"},
-			{Title: "RESOURCE", Key: "provider_resource_id", ProviderID: true},
+			{Title: "RESOURCE", Key: "provider_resource_id", ProviderID: true, NoSort: true},
 			{Title: "REGION", Key: "provider_region"},
 			{Title: "STATUS", Key: "status", Status: true},
 			{Title: "RESTORABLE", Key: "restorable"},

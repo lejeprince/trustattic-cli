@@ -382,6 +382,18 @@ func TestTable_ReadableCells(t *testing.T) {
 	}
 }
 
+func TestViews_ProviderIDColumnsAreNotSortable(t *testing.T) {
+	api, _ := fullAPI(t)
+
+	for _, v := range Views(api) {
+		for _, c := range v.Columns {
+			if c.ProviderID {
+				require.True(t, c.NoSort, "%s %s sorts by the full id but prints its last part", v.Name, c.Title)
+			}
+		}
+	}
+}
+
 func TestTable_TextFilterMatchesTheCellAndTheFullValue(t *testing.T) {
 	api, _ := fullAPI(t)
 	v := viewNamed(t, api, "backups")
