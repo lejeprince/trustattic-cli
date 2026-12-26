@@ -9,8 +9,19 @@ import (
 	"github.com/trustattic/trustattic-cli/internal/cli"
 )
 
+// isolate moves the config dir to a temporary home and returns it, so a test never touches the real one.
+func isolate(t *testing.T) string {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", home)
+	dir, err := os.UserConfigDir()
+	require.NoError(t, err)
+	return dir
+}
+
 func TestSaveConfig_ThenLoadConfig_RoundTrips(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	isolate(t)
 
 	err := cli.SaveConfig(cli.Config{Token: "svc-abc", CurrentProject: "acme"})
 	require.NoError(t, err)
@@ -22,8 +33,7 @@ func TestSaveConfig_ThenLoadConfig_RoundTrips(t *testing.T) {
 }
 
 func TestSaveConfig_WritesWithOwnerOnlyPermissions(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", dir)
+	dir := isolate(t)
 
 	require.NoError(t, cli.SaveConfig(cli.Config{Token: "svc-abc"}))
 
@@ -33,7 +43,7 @@ func TestSaveConfig_WritesWithOwnerOnlyPermissions(t *testing.T) {
 }
 
 func TestLoadConfig_MissingFile_ReturnsZeroValueNoError(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	isolate(t)
 
 	got, err := cli.LoadConfig()
 	require.NoError(t, err)
@@ -79,8 +89,7 @@ func TestResolveAPIURL_PrefersEnvVar(t *testing.T) {
 // those permissions across every later `trustattic login`, leaving the
 // service-account token world-readable.
 func TestSaveConfig_TightensPermissionsOnAnExistingLooserFile(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", dir)
+	dir := isolate(t)
 
 	configDir := filepath.Join(dir, "trustattic")
 	require.NoError(t, os.MkdirAll(configDir, 0o755))

@@ -10,7 +10,7 @@ import (
 )
 
 func TestUseCommand_WithArg_SetsCurrentProject(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	isolate(t, "")
 
 	cmd := commands.NewUseCommand()
 	cmd.SetOut(&bytes.Buffer{})
@@ -23,7 +23,7 @@ func TestUseCommand_WithArg_SetsCurrentProject(t *testing.T) {
 }
 
 func TestUseCommand_NoArgs_PrintsCurrentProject(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	isolate(t, "")
 	require.NoError(t, cli.SaveConfig(cli.Config{CurrentProject: "acme"}))
 
 	var out bytes.Buffer
@@ -35,7 +35,7 @@ func TestUseCommand_NoArgs_PrintsCurrentProject(t *testing.T) {
 }
 
 func TestUseCommand_Clear_UnsetsCurrentProject(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	isolate(t, "")
 	require.NoError(t, cli.SaveConfig(cli.Config{CurrentProject: "acme"}))
 
 	cmd := commands.NewUseCommand()
