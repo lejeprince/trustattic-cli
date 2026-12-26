@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -293,6 +294,16 @@ func TestWrites_ReadOnlyStopsEveryChangeBeforeAnyRequest(t *testing.T) {
 		"schedule resume":   {"schedule", "resume", id1},
 		"schedule delete":   {"schedule", "delete", id1, "--yes"},
 		"backup restore":    {"backup", "restore", id1, "--yes"},
+		"project create":    {"project", "create", "Shop"},
+		"project update":    {"project", "update", "acme", "--name", "Shop"},
+		"member invite":     {"member", "invite", "max@example.com", "--permission", "project/view"},
+		"member set":        {"member", "set", id1, "--permission", "project/view"},
+		"member remove":     {"member", "remove", id1, "--yes"},
+		"member leave":      {"member", "leave", "--yes"},
+		"account create":    {"account", "create", "ci", "--scope", "acme=project/view"},
+		"account update":    {"account", "update", "--name", "Jane"},
+		"token create":      {"token", "create", "--expire-at", "2027-01-31"},
+		"token revoke":      {"token", "revoke", id1, "--yes"},
 	} {
 		for how, set := range map[string]func(t *testing.T) []string{
 			"the flag": func(t *testing.T) []string { t.Setenv("TRUSTATTIC_READONLY", ""); return []string{"--readonly"} },
@@ -305,7 +316,11 @@ func TestWrites_ReadOnlyStopsEveryChangeBeforeAnyRequest(t *testing.T) {
 				calls := writable(t, map[string]answer{})
 				extra := set(t)
 
-				_, _, err := run(t, context.Background(), noTerminal(t), append(append(args, "--project", "acme"), extra...)...)
+				full := slices.Clone(args)
+				if !slices.Contains([]string{"project", "account", "token"}, args[0]) {
+					full = append(full, "--project", "acme")
+				}
+				_, _, err := run(t, context.Background(), noTerminal(t), append(full, extra...)...)
 
 				require.Error(t, err)
 				require.Equal(t, 2, cli.ExitCode(err))

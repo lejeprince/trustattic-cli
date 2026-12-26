@@ -64,6 +64,14 @@ type Target struct {
 	Scope   map[string]string
 }
 
+// Field is one question of a form.
+type Field struct {
+	Prompt   string
+	Required bool
+	// Initial is the answer the form starts with, from the row; nil starts empty.
+	Initial func(r Row) string
+}
+
 // RowAction is a key that runs an action on the row under the cursor.
 type RowAction struct {
 	Key string
@@ -74,6 +82,12 @@ type RowAction struct {
 	Changes bool
 	// Advanced offers the optional fields of the action at its question.
 	Advanced bool
+	// Create is set when the action needs no row: Run gets the scope and the filters the screen shows as its row.
+	Create bool
+	// Form asks these fields one by one and runs the action after the last one; Run gets the answers in order, empty for a field left blank.
+	Form []Field
+	// Copy is set when the report is a secret shown once: c copies it.
+	Copy bool
 	// Instead is the id of the action offered when the API refuses this one because the schedule has run.
 	Instead string
 	// Unavailable is why the action does not fit the row; empty when it does.

@@ -10,8 +10,10 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 	"github.com/trustattic/trustattic-cli/internal/cli"
 	"github.com/trustattic/trustattic-cli/internal/client"
 )
@@ -197,4 +199,169 @@ func NotRestorable(backup map[string]any) string {
 		return "No scan has checked this backup for restore yet"
 	}
 	return "The connection is down or not allowed to restore this backup"
+}
+
+// Optional is nil for an empty answer, so a field left blank is not sent.
+func Optional(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+// CreateProject creates a project and returns it; its creator becomes its manager.
+func CreateProject(ctx context.Context, api client.ClientWithResponsesInterface, input client.ProjectInput) ([]byte, error) {
+	resp, err := api.ProjectPostWithResponse(ctx, &client.ProjectPostParams{}, input)
+	if err != nil {
+		return nil, failed("create project", err)
+	}
+	if err := cli.CheckStatus(resp.StatusCode(), resp.Body); err != nil {
+		return nil, fmt.Errorf("create project: %w", err)
+	}
+	return resp.Body, nil
+}
+
+// UpdateProject changes the fields of the input that are set and returns the project.
+func UpdateProject(ctx context.Context, api client.ClientWithResponsesInterface, slug string, input client.ProjectInput) ([]byte, error) {
+	resp, err := api.ProjectPutWithResponse(ctx, slug, &client.ProjectPutParams{}, input)
+	if err != nil {
+		return nil, failed("update project", err)
+	}
+	if err := cli.CheckStatus(resp.StatusCode(), resp.Body); err != nil {
+		return nil, fmt.Errorf("update project: %w", err)
+	}
+	return resp.Body, nil
+}
+
+// InviteMember invites the email to the project with the permissions.
+func InviteMember(ctx context.Context, api client.ClientWithResponsesInterface, slug, email string, permissions []string) ([]byte, error) {
+	resp, err := api.ProjectInvitePostWithResponse(ctx, slug, &client.ProjectInvitePostParams{}, client.ProjectInviteInput{Email: openapi_types.Email(email), Permissions: permissions})
+	if err != nil {
+		return nil, failed("invite member", err)
+	}
+	if err := cli.CheckStatus(resp.StatusCode(), resp.Body); err != nil {
+		return nil, fmt.Errorf("invite member: %w", err)
+	}
+	return resp.Body, nil
+}
+
+// SetMemberPermissions replaces the permissions of a member in the project.
+func SetMemberPermissions(ctx context.Context, api client.ClientWithResponsesInterface, slug string, id uuid.UUID, permissions []string) ([]byte, error) {
+	resp, err := api.ProjectAccountPutWithResponse(ctx, slug, id, &client.ProjectAccountPutParams{}, client.ProjectAccountPermissionsInput{Permissions: permissions})
+	if err != nil {
+		return nil, failed("set permissions", err)
+	}
+	if err := cli.CheckStatus(resp.StatusCode(), resp.Body); err != nil {
+		return nil, fmt.Errorf("set permissions: %w", err)
+	}
+	return resp.Body, nil
+}
+
+// RemoveMember takes the account out of the project: the API reads an empty permission set as no membership. The own account leaves the same way.
+func RemoveMember(ctx context.Context, api client.ClientWithResponsesInterface, slug string, id uuid.UUID) error {
+	_, err := SetMemberPermissions(ctx, api, slug, id, []string{})
+	return err
+}
+
+// parseScope reads `slug=permission,permission` entries into permissions per project; an entry with no permissions clears the account's access to that project.
+func parseScope(ctx context.Context, api client.ClientWithResponsesInterface, entries []string) (client.PermissionsScopes, error) {
+	scope := client.PermissionsScopes{}
+	for _, entry := range entries {
+		slug, permissions, ok := strings.Cut(entry, "=")
+		if !ok || slug == "" {
+			return nil, fmt.Errorf("%w: %q is not slug=permission,permission", cli.ErrUsage, entry)
+		}
+		resp, err := api.ProjectSlugGetWithResponse(ctx, slug, &client.ProjectSlugGetParams{})
+		if err != nil {
+			return nil, fmt.Errorf("find project %s: %w", slug, err)
+		}
+		if err := cli.CheckStatus(resp.StatusCode(), resp.Body); err != nil {
+			return nil, fmt.Errorf("find project %s: %w", slug, err)
+		}
+		if resp.JSON200 == nil {
+			return nil, fmt.Errorf("find project %s: the answer is not JSON", slug)
+		}
+		scope = append(scope, client.PermissionsScope{
+			ProjectId:   resp.JSON200.Id,
+			Permissions: append([]string{}, strings.FieldsFunc(permissions, func(r rune) bool { return r == ',' })...),
+		})
+	}
+	return scope, nil
+}
+
+// AccountInput is the body of an account create or update: the fields that are given, with the scope entries resolved to project ids.
+func AccountInput(ctx context.Context, api client.ClientWithResponsesInterface, name, email string, scopes []string) (client.AccountInput, error) {
+	input := client.AccountInput{Name: Optional(name)}
+	if email != "" {
+		address := openapi_types.Email(email)
+		input.Email = &address
+	}
+	if len(scopes) > 0 {
+		scope, err := parseScope(ctx, api, scopes)
+		if err != nil {
+			return client.AccountInput{}, err
+		}
+		input.Scope = &scope
+	}
+	return input, nil
+}
+
+// CreateAccount creates a service account and returns it.
+func CreateAccount(ctx context.Context, api client.ClientWithResponsesInterface, input client.AccountInput) ([]byte, error) {
+	resp, err := api.AccountPostWithResponse(ctx, &client.AccountPostParams{}, input)
+	if err != nil {
+		return nil, failed("create account", err)
+	}
+	if err := cli.CheckStatus(resp.StatusCode(), resp.Body); err != nil {
+		return nil, fmt.Errorf("create account: %w", err)
+	}
+	return resp.Body, nil
+}
+
+// UpdateAccount changes the fields of the input that are set, on the own account or on a service account the person owns.
+func UpdateAccount(ctx context.Context, api client.ClientWithResponsesInterface, id uuid.UUID, input client.AccountInput) ([]byte, error) {
+	resp, err := api.AccountPutWithResponse(ctx, id, &client.AccountPutParams{}, input)
+	if err != nil {
+		return nil, failed("update account", err)
+	}
+	if err := cli.CheckStatus(resp.StatusCode(), resp.Body); err != nil {
+		return nil, fmt.Errorf("update account: %w", err)
+	}
+	return resp.Body, nil
+}
+
+// ParseExpiry reads the moment a token stops working: RFC 3339, or a date, which is its start in the local time zone.
+func ParseExpiry(s string) (time.Time, error) {
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return t, nil
+	}
+	t, err := time.ParseInLocation(time.DateOnly, s, time.Local)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("%w: expiry %q is neither a time like 2027-01-31T00:00:00Z nor a date like 2027-01-31", cli.ErrUsage, s)
+	}
+	return t, nil
+}
+
+// CreateToken creates a token for the account. The answer holds the key, which the API returns only now.
+func CreateToken(ctx context.Context, api client.ClientWithResponsesInterface, accountID uuid.UUID, name *string, expireAt time.Time) ([]byte, error) {
+	resp, err := api.AccountTokensPostWithResponse(ctx, accountID, &client.AccountTokensPostParams{}, client.TokensInput{Name: name, ExpireAt: expireAt})
+	if err != nil {
+		return nil, failed("create token", err)
+	}
+	if err := cli.CheckStatus(resp.StatusCode(), resp.Body); err != nil {
+		return nil, fmt.Errorf("create token: %w", err)
+	}
+	return resp.Body, nil
+}
+
+// RevokeToken stops the token at once; it stays in the list with its revoke time.
+func RevokeToken(ctx context.Context, api client.ClientWithResponsesInterface, accountID, tokenID uuid.UUID) error {
+	resp, err := api.AccountTokensDeleteWithResponse(ctx, accountID, tokenID, &client.AccountTokensDeleteParams{})
+	if err != nil {
+		return failed("revoke token", err)
+	}
+	if err := cli.CheckStatus(resp.StatusCode(), resp.Body); err != nil {
+		return fmt.Errorf("revoke token: %w", err)
+	}
+	return nil
 }
