@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -79,6 +80,21 @@ func text(v any) string {
 	return clean(string(b))
 }
 
+// cell is the field of a row as its column prints it; details and YAML keep the value of the API.
+func cell(r Row, c Column) string {
+	full := text(lookup(r, c.Key))
+	switch {
+	case c.Status:
+		return strings.TrimPrefix(full, "STATUS_")
+	case c.ProviderID:
+		return cmp.Or(full[strings.LastIndexAny(full, ":/")+1:], "unknown")
+	}
+	if at, err := time.Parse(time.RFC3339, full); err == nil {
+		return at.Format(time.RFC3339)
+	}
+	return full
+}
+
 // details is a row as `key: value` lines, sorted by key. explain replaces the text of a field or adds a line.
 func details(r Row, explain map[string]string) string {
 	lines := make(map[string]string, len(r)+len(explain))
@@ -121,7 +137,7 @@ func (m *Model) tableLines(rows []Row, window int) []string {
 		}
 		widths[i] = lipgloss.Width(titles[i])
 		for _, r := range rows {
-			widths[i] = max(widths[i], lipgloss.Width(text(lookup(r, c.Key))))
+			widths[i] = max(widths[i], lipgloss.Width(cell(r, c)))
 		}
 		widths[i] = min(widths[i], 40)
 	}
@@ -148,16 +164,15 @@ func (m *Model) tableLines(rows []Row, window int) []string {
 			line = bold.Render(">")
 		}
 		for j, c := range s.view.Columns {
-			full := text(lookup(rows[i], c.Key))
-			cell := ansi.Truncate(full, widths[j], "…")
-			pad := strings.Repeat(" ", max(0, widths[j]-lipgloss.Width(cell)))
+			shown := ansi.Truncate(cell(rows[i], c), widths[j], "…")
+			pad := strings.Repeat(" ", max(0, widths[j]-lipgloss.Width(shown)))
 			switch {
 			case c.Status:
-				line += statusColour(full).Render(cell) + pad
+				line += statusColour(text(lookup(rows[i], c.Key))).Render(shown) + pad
 			case i == s.cursor:
-				line += bold.Render(cell) + pad
+				line += bold.Render(shown) + pad
 			default:
-				line += cell + pad
+				line += shown + pad
 			}
 			line += "  "
 		}

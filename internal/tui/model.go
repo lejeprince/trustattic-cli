@@ -215,7 +215,7 @@ func (m *Model) visible() []Row {
 	needle := strings.ToLower(s.text)
 	return slices.DeleteFunc(slices.Clone(s.rows), func(r Row) bool {
 		for _, c := range s.view.Columns {
-			if strings.Contains(strings.ToLower(text(lookup(r, c.Key))), needle) {
+			if strings.Contains(strings.ToLower(cell(r, c)+" "+text(lookup(r, c.Key))), needle) {
 				return false
 			}
 		}

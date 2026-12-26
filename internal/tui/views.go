@@ -122,6 +122,11 @@ func connectionsView(api client.ClientWithResponsesInterface) View {
 		},
 		Filters: []string{"provider_kind", "status"},
 		Fetch: inProject(func(ctx context.Context, q Query) (Page, error) {
+			// The table prints FAILED for STATUS_FAILED, so the filter takes both.
+			if status := q.Filters["status"]; status != "" {
+				q.Filters = maps.Clone(q.Filters)
+				q.Filters["status"] = "STATUS_" + strings.TrimPrefix(status, "STATUS_")
+			}
 			return listPage(ctx, q, action.ConnectionFetch(api, q.Project, client.ConnectionGetParams{}, withFilters(q.Filters)))
 		}),
 		Open: func(r Row) Target {
@@ -229,7 +234,7 @@ func backupsView(api client.ClientWithResponsesInterface) View {
 		Action: "backup.list",
 		Columns: []Column{
 			{Title: "TYPE", Key: "backup_type"},
-			{Title: "RESOURCE", Key: "provider_resource_id"},
+			{Title: "RESOURCE", Key: "provider_resource_id", ProviderID: true},
 			{Title: "REGION", Key: "provider_region"},
 			{Title: "STATUS", Key: "status", Status: true},
 			{Title: "RESTORABLE", Key: "restorable"},
@@ -318,7 +323,7 @@ func restoresView(api client.ClientWithResponsesInterface) View {
 		Action: "restore.list",
 		Columns: []Column{
 			{Title: "BACKUP", Key: "backup_id"},
-			{Title: "RESOURCE", Key: "provider_resource_id", NoSort: true},
+			{Title: "RESOURCE", Key: "provider_resource_id", ProviderID: true, NoSort: true},
 			{Title: "STATUS", Key: "status", Status: true},
 			{Title: "CREATED", Key: "created_at"},
 			{Title: "COMPLETED", Key: "completed_at"},
