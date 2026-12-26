@@ -1,6 +1,10 @@
 package commands
 
 import (
+	"encoding/json"
+	"fmt"
+
+	"github.com/google/uuid"
 	"github.com/spf13/cobra"
 
 	"github.com/trustattic/trustattic-cli/internal/action"
@@ -8,10 +12,11 @@ import (
 	"github.com/trustattic/trustattic-cli/internal/client"
 )
 
-// NewConnectionCommand builds `trustattic connection`: list and get.
+// NewConnectionCommand builds `trustattic connection`: list, get, check and delete.
 func NewConnectionCommand() *cobra.Command {
 	var project string
 	var providerKinds, statuses []string
+	var yes bool
 	connection := group("connection", "Connections to cloud accounts")
 	connection.PersistentFlags().StringVar(&project, "project", "", projectUsage)
 
@@ -46,6 +51,68 @@ func NewConnectionCommand() *cobra.Command {
 			return showOne(cmd, action.ConnectionFetch(api, slug, client.ConnectionGetParams{}), args[0])
 		},
 	})
+
+	connection.AddCommand(&cobra.Command{
+		Use:   "check <id>",
+		Short: "Check the credentials and permissions of a connection",
+		Args:  cli.Args(cobra.ExactArgs(1)),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			id, err := uuid.Parse(args[0])
+			if err != nil {
+				return fmt.Errorf("%w: connection id: %w", cli.ErrUsage, err)
+			}
+			api, slug, err := scoped(project)
+			if err != nil {
+				return err
+			}
+			report, err := action.CheckConnection(cmd.Context(), api, slug, id)
+			if err != nil {
+				return err
+			}
+			return show(cmd, report)
+		},
+	})
+
+	del := &cobra.Command{
+		Use:     "delete <id>",
+		Short:   "Delete a connection and its records from Trustattic",
+		Args:    cli.Args(cobra.ExactArgs(1)),
+		PreRunE: refuseInReadOnly,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			id, err := uuid.Parse(args[0])
+			if err != nil {
+				return fmt.Errorf("%w: connection id: %w", cli.ErrUsage, err)
+			}
+			api, slug, err := scoped(project)
+			if err != nil {
+				return err
+			}
+			all, err := action.ListAll(cmd.Context(), action.ConnectionFetch(api, slug, client.ConnectionGetParams{}))
+			if err != nil {
+				return fmt.Errorf("list: %w", err)
+			}
+			found, err := action.Find(all, args[0])
+			if err != nil {
+				return err
+			}
+			var connection struct{ Name string }
+			if err := json.Unmarshal(found, &connection); err != nil {
+				return fmt.Errorf("parse connection: %w", err)
+			}
+
+			act := action.Get("connection.delete")
+			if err := confirm(cmd, act, yes, fmt.Sprintf("Delete connection %q?", connection.Name), connection.Name); err != nil {
+				return err
+			}
+			if err := action.DeleteConnection(cmd.Context(), api, slug, id); err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "Connection %q deleted.\n", connection.Name)
+			return nil
+		},
+	}
+	del.Flags().BoolVar(&yes, "yes", false, "delete without asking")
+	connection.AddCommand(del)
 	return connection
 }
 

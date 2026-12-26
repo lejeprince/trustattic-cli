@@ -2,6 +2,7 @@ package commands_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -75,13 +76,23 @@ func newRoot() *cobra.Command {
 
 func execute(t *testing.T, args ...string) (string, error) {
 	t.Helper()
+	out, _, err := run(t, context.Background(), nil, args...)
+	return out, err
+}
+
+// run executes a command with the given context and standard input (nil leaves it as it is) and returns what it wrote to standard output and to standard error.
+func run(t *testing.T, ctx context.Context, in io.Reader, args ...string) (string, string, error) {
+	t.Helper()
 	root := newRoot()
-	var out bytes.Buffer
+	var out, errOut bytes.Buffer
 	root.SetOut(&out)
-	root.SetErr(io.Discard)
+	root.SetErr(&errOut)
+	if in != nil {
+		root.SetIn(in)
+	}
 	root.SetArgs(args)
-	err := root.Execute()
-	return out.String(), err
+	err := root.ExecuteContext(ctx)
+	return out.String(), errOut.String(), err
 }
 
 func envelope(items ...string) string {
@@ -459,7 +470,7 @@ func TestNoGeneratedCommandsRemain(t *testing.T) {
 	}
 	walk(newRoot())
 
-	for _, gone := range []string{"create", "update", "delete", "run", "check", "invite", "copy", "keyless", "external-types", "healthcheck", "permissions", "notification", "activity-log"} {
+	for _, gone := range []string{"create", "update", "invite", "copy", "keyless", "external-types", "healthcheck", "permissions", "notification", "activity-log"} {
 		require.NotContains(t, names, gone)
 	}
 	for _, want := range []string{"project", "member", "connection", "resource", "schedule", "backup", "restore", "activity", "account", "token", "login", "logout", "whoami", "use"} {

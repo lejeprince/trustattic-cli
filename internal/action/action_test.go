@@ -22,11 +22,8 @@ var skipped = map[string]string{
 	"AccountPut":           "v0.3: update a service account",
 	"AccountTokensPost":    "v0.3: create a token",
 	"AccountTokensDelete":  "v0.3: revoke a token",
-	"BackupRestorePut":     "v0.3: restore a backup",
 	"CommonExternalTypes":  "v0.3: provider, region and type lists for the forms",
 	"CommonPermissions":    "v0.3: permission names for the member screens",
-	"ConnectionCheck":      "v0.3: check a connection",
-	"ConnectionDelete":     "v0.3: delete a connection",
 	"ConnectionKeylessGet": "v0.3: keyless setup values for the connection form",
 	"ConnectionPost":       "v0.3: create a connection",
 	"ConnectionPut":        "v0.3: update a connection",
@@ -34,10 +31,7 @@ var skipped = map[string]string{
 	"ProjectInvitePost":    "v0.3: invite a member",
 	"ProjectPost":          "v0.3: create a project",
 	"ProjectPut":           "v0.3: update a project",
-	"ScheduleDelete":       "v0.3: delete a schedule",
 	"SchedulePost":         "v0.3: create a schedule",
-	"SchedulePut":          "v0.3: update a schedule",
-	"ScheduleRunPost":      "v0.3: run a schedule",
 
 	"BackupCopyGet":   "v1.0: list the copies of a backup",
 	"BackupCopyPost":  "v1.0: copy a backup",
@@ -104,7 +98,27 @@ func TestActionsAreWellFormed(t *testing.T) {
 		ids[a.ID] = true
 
 		require.NotEmpty(t, a.Operations, "action %s names no operation", a.ID)
-		require.Contains(t, []string{"", action.ProjectView, action.ProjectManage}, a.Permission, "action %s", a.ID)
+		require.Contains(t, []string{"", action.ProjectView, action.ProjectManage, "connection/manage", "schedule/manage"}, a.Permission, "action %s", a.ID)
 		require.Contains(t, []action.Confirm{action.ConfirmNone, action.ConfirmYes, action.ConfirmType}, a.Confirm, "action %s", a.ID)
+	}
+}
+
+func TestWriteActions_ConfirmationAsDesigned(t *testing.T) {
+	for id, want := range map[string]struct {
+		confirm    action.Confirm
+		permission string
+	}{
+		"connection.check":  {action.ConfirmNone, "connection/manage"},
+		"connection.delete": {action.ConfirmType, "connection/manage"},
+		"schedule.run":      {action.ConfirmYes, "schedule/manage"},
+		"schedule.pause":    {action.ConfirmYes, "schedule/manage"},
+		"schedule.resume":   {action.ConfirmNone, "schedule/manage"},
+		"schedule.delete":   {action.ConfirmYes, "schedule/manage"},
+		"backup.restore":    {action.ConfirmYes, action.ProjectManage},
+	} {
+		i := slices.IndexFunc(action.All, func(a action.Action) bool { return a.ID == id })
+		require.GreaterOrEqual(t, i, 0, "no action %s", id)
+		require.Equal(t, want.confirm, action.All[i].Confirm, id)
+		require.Equal(t, want.permission, action.All[i].Permission, id)
 	}
 }

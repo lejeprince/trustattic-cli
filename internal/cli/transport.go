@@ -19,7 +19,7 @@ func NewAPIClient(cfg Config) (*client.ClientWithResponses, error) {
 	}
 	baseURL := ResolveAPIURL()
 
-	httpClient := &http.Client{Timeout: 30 * time.Second, Transport: retryReads{next: http.DefaultTransport}}
+	httpClient := &http.Client{Timeout: 30 * time.Second, Transport: refuseChanges{next: retryReads{next: http.DefaultTransport}}}
 
 	return client.NewClientWithResponses(
 		baseURL,
@@ -29,6 +29,21 @@ func NewAPIClient(cfg Config) (*client.ClientWithResponses, error) {
 			return nil
 		}),
 	)
+}
+
+// refuseChanges stops every request that is not a read before it is sent, while read-only mode is on.
+type refuseChanges struct {
+	next http.RoundTripper
+}
+
+func (t refuseChanges) RoundTrip(req *http.Request) (*http.Response, error) {
+	if ReadOnly() && req.Method != http.MethodGet && req.Method != http.MethodHead {
+		if req.Body != nil {
+			req.Body.Close()
+		}
+		return nil, ErrReadOnly
+	}
+	return t.next.RoundTrip(req)
 }
 
 // retryReads sends a GET again, twice at most, after a network error or a 502,

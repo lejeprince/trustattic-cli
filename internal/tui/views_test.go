@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -38,7 +39,7 @@ func list(items ...string) string {
 }
 
 func accountRow(id, name, email string) string {
-	return fmt.Sprintf(`{"account":{"id":%q,"name":%q,"email":%q,"type":"USER","status":"ACTIVE","created_at":"2026-12-01T00:00:00Z"},"permissions_scope":[{"project_id":%q,"permissions":["project/view","project/manage"]}]}`, id, name, email, shopID)
+	return fmt.Sprintf(`{"account":{"id":%q,"name":%q,"email":%q,"type":"USER","status":"ACTIVE","created_at":"2026-12-01T00:00:00Z"},"permissions_scope":[{"project_id":%q,"permissions":["project/view","project/manage","connection/manage","schedule/manage"]}]}`, id, name, email, shopID)
 }
 
 // routes are the answers of the fake platform. The slug of a project is `p`: every project gets the same lists.
@@ -57,19 +58,34 @@ var routes = map[string]string{
 	"/project/p/accounts":                         list(accountRow(memberID, "Max", "max@example.com")),
 	"/account":                                    list(accountRow(meID, "Jane", "jane@example.com")),
 	"/account/" + meID + "/token":                 list(fmt.Sprintf(`{"id":"66666666-6666-6666-6666-666666666666","account_id":%q,"name":"ci","created_at":"2026-12-01T00:00:00Z","expire_at":"2027-12-01T00:00:00Z"}`, meID)),
+	"/project/p/connection/" + connID:             `{}`,
+	"/project/p/connection/" + connID + "/check":  `{"regions":{"status":"OK","message":"eu-west-1 reachable"}}`,
+	"/project/p/schedule/" + schedID:              `{}`,
+	"/project/p/schedule/" + schedID + "/run":     `{}`,
+	"/project/p/backup/" + backupID + "/restore":  `{}`,
 	"/project/shop":                               fmt.Sprintf(`{"id":%q,"slug":"shop","name":"Shop","active":true}`, shopID),
 	"/project/acme":                               fmt.Sprintf(`{"id":%q,"slug":"acme","name":"Acme","active":true}`, acmeID),
 }
 
 type request struct {
-	Path  string
-	Query url.Values
+	Method string
+	Path   string
+	Query  url.Values
+	Body   string
 }
 
-// fake is the platform: it answers from routes and records every request.
+// fake is the platform: it answers from its routes (a copy of routes a test may change) and records every request.
+// A status set for "METHOD /path" in failing is answered instead of 200, with the route's body.
 type fake struct {
-	mu   sync.Mutex
-	seen []request
+	mu      sync.Mutex
+	seen    []request
+	routes  map[string]string
+	failing map[string]int
+}
+
+// changes is the requests that are not reads.
+func (f *fake) changes() []request {
+	return slices.DeleteFunc(f.requests(), func(r request) bool { return r.Method == http.MethodGet })
 }
 
 func (f *fake) requests() []request {
@@ -98,17 +114,22 @@ var projectPath = regexp.MustCompile(`^/project/(shop|acme)/`)
 
 func fullAPI(t *testing.T) (*client.ClientWithResponses, *fake) {
 	t.Helper()
-	f := &fake{}
+	f := &fake{routes: maps.Clone(routes), failing: map[string]int{}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sent, _ := io.ReadAll(r.Body)
 		f.mu.Lock()
-		f.seen = append(f.seen, request{r.URL.Path, r.URL.Query()})
+		f.seen = append(f.seen, request{r.Method, r.URL.Path, r.URL.Query(), string(sent)})
+		body, ok := f.routes[projectPath.ReplaceAllString(r.URL.Path, "/project/p/")]
+		status := f.failing[r.Method+" "+r.URL.Path]
 		f.mu.Unlock()
-		body, ok := routes[projectPath.ReplaceAllString(r.URL.Path, "/project/p/")]
 		if !ok {
 			http.NotFound(w, r)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
+		if status != 0 {
+			w.WriteHeader(status)
+		}
 		_, _ = io.WriteString(w, body)
 	}))
 	t.Cleanup(srv.Close)
@@ -153,10 +174,14 @@ func TestViews_OneForEveryViewingAction(t *testing.T) {
 		}
 	}
 
+	writing := []string{"connection.check", "connection.delete", "schedule.run", "schedule.pause", "schedule.resume", "schedule.delete", "backup.restore"}
 	for _, a := range action.All {
 		id := a.ID
 		if noun, isGet := strings.CutSuffix(id, ".get"); isGet {
 			id = noun + ".list"
+		}
+		if slices.Contains(writing, a.ID) {
+			continue
 		}
 		require.True(t, slices.ContainsFunc(views, func(v View) bool { return v.Action == id }), "no screen shows %s", a.ID)
 	}

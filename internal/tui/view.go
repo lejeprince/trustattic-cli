@@ -5,6 +5,8 @@ package tui
 import (
 	"context"
 	"strings"
+
+	"github.com/trustattic/trustattic-cli/internal/action"
 )
 
 // Row is one API object as returned, so fields newer than the CLI still show in details and YAML.
@@ -62,6 +64,24 @@ type Target struct {
 	Scope   map[string]string
 }
 
+// RowAction is a key that runs an action on the row under the cursor.
+type RowAction struct {
+	Key string
+	// Label is the verb the footer and the question use; Noun is what the row is.
+	Label, Noun string
+	Action      action.Action
+	// Changes is set when the action changes something, so read-only mode refuses it.
+	Changes bool
+	// Advanced offers the optional fields of the action at its question.
+	Advanced bool
+	// Instead is the id of the action offered when the API refuses this one because the schedule has run.
+	Instead string
+	// Unavailable is why the action does not fit the row; empty when it does.
+	Unavailable func(r Row) string
+	// Run does the action in the project. The text it returns is shown as the report; empty shows a short message.
+	Run func(ctx context.Context, project string, r Row, fields []string) (string, error)
+}
+
 // View is a screen: a kind of resource, its columns and how to load a page of it.
 type View struct {
 	// Name is what `:name` goes to.
@@ -72,6 +92,8 @@ type View struct {
 	Action string
 	// ID is the field of a row that identifies it; "id" when empty.
 	ID string
+	// Actions are the keys that act on the row under the cursor.
+	Actions []RowAction
 	// Filters are the keys `/key=value` accepts.
 	Filters []string
 	Fetch   func(ctx context.Context, q Query) (Page, error)

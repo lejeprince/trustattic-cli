@@ -11,6 +11,9 @@ import (
 // ErrUsage marks a mistake in how a command was called; it exits with code 2.
 var ErrUsage = errors.New("usage error")
 
+// ErrReadOnly marks a change asked for in read-only mode; it exits with code 2.
+var ErrReadOnly = fmt.Errorf("%w: read-only mode (--readonly or TRUSTATTIC_READONLY) stops every change", ErrUsage)
+
 // APIError wraps a non-2xx API response so it can be rendered consistently.
 type APIError struct {
 	StatusCode int

@@ -136,3 +136,50 @@ func TestNewAPIClient_NeverRetriesWrites(t *testing.T) {
 		})
 	}
 }
+
+func TestNewAPIClient_ReadOnlyStopsWritesBeforeTheyAreSent(t *testing.T) {
+	_, calls := retryServer(t, http.StatusOK)
+	t.Setenv("TRUSTATTIC_READONLY", "1")
+	c, err := cli.NewAPIClient(cli.Config{})
+	require.NoError(t, err)
+
+	_, err = c.ProjectPostWithBodyWithResponse(context.Background(), &client.ProjectPostParams{}, "application/json", strings.NewReader(`{}`))
+	require.Error(t, err)
+	require.Equal(t, 2, cli.ExitCode(err))
+	require.Contains(t, err.Error(), "read-only")
+	require.Zero(t, calls.Load(), "nothing reached the server")
+
+	_, err = c.CommonHealthcheckWithResponse(context.Background())
+	require.NoError(t, err)
+	require.EqualValues(t, 1, calls.Load(), "reads go on")
+}
+
+func TestNewAPIClient_ReadOnlyIsOffUnlessSet(t *testing.T) {
+	for _, value := range []string{"", "0", "false"} {
+		t.Run("TRUSTATTIC_READONLY="+value, func(t *testing.T) {
+			_, calls := retryServer(t, http.StatusOK)
+			t.Setenv("TRUSTATTIC_READONLY", value)
+			c, err := cli.NewAPIClient(cli.Config{})
+			require.NoError(t, err)
+
+			_, err = c.ProjectPostWithBodyWithResponse(context.Background(), &client.ProjectPostParams{}, "application/json", strings.NewReader(`{}`))
+			require.NoError(t, err)
+			require.EqualValues(t, 1, calls.Load())
+		})
+	}
+}
+
+func TestNewAPIClient_ReadOnlyAnyOtherValueIsOn(t *testing.T) {
+	for _, value := range []string{"yes", "on", "2", "enabled"} {
+		t.Run("TRUSTATTIC_READONLY="+value, func(t *testing.T) {
+			_, calls := retryServer(t, http.StatusOK)
+			t.Setenv("TRUSTATTIC_READONLY", value)
+			c, err := cli.NewAPIClient(cli.Config{})
+			require.NoError(t, err)
+
+			_, err = c.ProjectPostWithBodyWithResponse(context.Background(), &client.ProjectPostParams{}, "application/json", strings.NewReader(`{}`))
+			require.Error(t, err)
+			require.Zero(t, calls.Load())
+		})
+	}
+}
