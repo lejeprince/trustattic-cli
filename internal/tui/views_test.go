@@ -174,7 +174,7 @@ func TestViews_OneForEveryViewingAction(t *testing.T) {
 		}
 	}
 
-	writing := []string{"connection.check", "connection.delete", "schedule.run", "schedule.pause", "schedule.resume", "schedule.delete", "backup.restore"}
+	writing := []string{"connection.check", "connection.delete", "schedule.run", "schedule.pause", "schedule.resume", "schedule.delete", "schedule.create", "schedule.update", "backup.restore"}
 	for _, a := range action.All {
 		id := a.ID
 		if noun, isGet := strings.CutSuffix(id, ".get"); isGet {

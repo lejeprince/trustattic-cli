@@ -65,6 +65,8 @@ type pending struct {
 	stage stage
 	// note is what happened before, shown above the question.
 	note string
+	// edit opens the form of the screen on the row once the action is done.
+	edit bool
 }
 
 // actionMsg is the end of an action: its report, or the error.
@@ -73,6 +75,7 @@ type actionMsg struct {
 	row    Row
 	report string
 	err    error
+	edit   bool
 }
 
 type savedMsg struct{ err error }
@@ -126,6 +129,8 @@ type Model struct {
 	granted []string
 	// pending is the action that waits for the person's answer.
 	pending *pending
+	// form is the form that is open.
+	form *formState
 
 	screen screen
 	// back is the screens Enter came down from, the last one first to go back to.
@@ -271,7 +276,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.account, m.permissions, m.granted = msg.account, msg.permissions, msg.granted
 	case tickMsg:
 		cmd = tick()
-		if !m.screen.fetching && m.promptKind == 0 && m.pending == nil && time.Since(m.screen.lastAttempt) >= m.interval() {
+		if !m.screen.fetching && m.promptKind == 0 && m.pending == nil && m.form == nil && time.Since(m.screen.lastAttempt) >= m.interval() {
 			cmd = tea.Batch(cmd, m.fetch(false))
 		}
 	case savedMsg:
@@ -282,6 +287,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = m.onPage(msg)
 	case actionMsg:
 		cmd = m.onAction(msg)
+	case checkMsg:
+		m.onCheck(msg)
+	case submitMsg:
+		m.onSubmit(msg)
 	case tea.KeyPressMsg:
 		cmd = m.onKey(msg)
 	}
@@ -337,6 +346,9 @@ func (m *Model) onKey(msg tea.KeyPressMsg) tea.Cmd {
 	if m.pending != nil {
 		return m.onPendingKey(msg)
 	}
+	if m.form != nil {
+		return m.onFormKey(msg)
+	}
 	if m.promptKind != 0 {
 		return m.onPromptKey(msg)
 	}
@@ -351,6 +363,9 @@ func (m *Model) onKey(msg tea.KeyPressMsg) tea.Cmd {
 
 	rows := m.visible()
 	if cmd, ok := m.onActionKey(key); ok {
+		return cmd
+	}
+	if cmd, ok := m.onOpenKey(key); ok {
 		return cmd
 	}
 	switch key {
@@ -437,10 +452,13 @@ func (ra RowAction) why(r Row) string {
 	return ra.Unavailable(r)
 }
 
-// offered tells whether the person has the permission the action needs.
-func (m *Model) offered(ra RowAction) bool {
-	return ra.Action.Permission == "" || slices.Contains(m.granted, ra.Action.Permission)
+// permitted tells whether the person has the permission the action needs.
+func (m *Model) permitted(a action.Action) bool {
+	return a.Permission == "" || slices.Contains(m.granted, a.Permission)
 }
+
+// offered tells whether the person has the permission the row action needs.
+func (m *Model) offered(ra RowAction) bool { return m.permitted(ra.Action) }
 
 // onActionKey handles a key that an action of the screen is on; ok is false when none is.
 func (m *Model) onActionKey(key string) (cmd tea.Cmd, ok bool) {
@@ -491,7 +509,7 @@ func (m *Model) run(p *pending, fields ...string) tea.Cmd {
 	project := m.project
 	return func() tea.Msg {
 		report, err := p.act.Run(context.Background(), project, p.row, fields)
-		return actionMsg{act: p.act, row: p.row, report: report, err: err}
+		return actionMsg{act: p.act, row: p.row, report: report, err: err, edit: p.edit}
 	}
 }
 
@@ -549,6 +567,8 @@ func (m *Model) onAction(msg actionMsg) tea.Cmd {
 	switch {
 	case msg.err != nil:
 		m.message = msg.err.Error()
+	case msg.edit:
+		return m.openForm(msg.row)
 	case msg.report != "":
 		m.showText(msg.act.Label+" "+msg.act.Noun, msg.report)
 	default:

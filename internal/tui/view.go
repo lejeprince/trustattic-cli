@@ -99,6 +99,8 @@ type View struct {
 	Fetch   func(ctx context.Context, q Query) (Page, error)
 	// Open is what Enter opens on a row; nil when the row has no children and Enter shows its details.
 	Open func(r Row) Target
+	// Form is the form that n opens empty and e opens on the row; nil when the screen has none.
+	Form *Form
 	// Explain gives lines for the details of a row: a new line, or the text of a field of the row.
 	Explain func(r Row) map[string]string
 }

@@ -31,7 +31,6 @@ var skipped = map[string]string{
 	"ProjectInvitePost":    "v0.3: invite a member",
 	"ProjectPost":          "v0.3: create a project",
 	"ProjectPut":           "v0.3: update a project",
-	"SchedulePost":         "v0.3: create a schedule",
 
 	"BackupCopyGet":   "v1.0: list the copies of a backup",
 	"BackupCopyPost":  "v1.0: copy a backup",
@@ -114,6 +113,8 @@ func TestWriteActions_ConfirmationAsDesigned(t *testing.T) {
 		"schedule.pause":    {action.ConfirmYes, "schedule/manage"},
 		"schedule.resume":   {action.ConfirmNone, "schedule/manage"},
 		"schedule.delete":   {action.ConfirmYes, "schedule/manage"},
+		"schedule.create":   {action.ConfirmYes, "schedule/manage"},
+		"schedule.update":   {action.ConfirmYes, "schedule/manage"},
 		"backup.restore":    {action.ConfirmYes, action.ProjectManage},
 	} {
 		i := slices.IndexFunc(action.All, func(a action.Action) bool { return a.ID == id })

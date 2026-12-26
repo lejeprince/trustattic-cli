@@ -67,35 +67,49 @@ func RunSchedule(ctx context.Context, api client.ClientWithResponsesInterface, s
 	return nil
 }
 
-// SetScheduleStatus sends the schedule back as the API gave it, with only its status changed, so fields the CLI does not know are kept.
-func SetScheduleStatus(ctx context.Context, api client.ClientWithResponsesInterface, slug string, id uuid.UUID, status client.ScheduleStatus) error {
+// readSchedule returns the schedule as the API gave it, without missing_connection_ids, which the CLI adds.
+func readSchedule(ctx context.Context, api client.ClientWithResponsesInterface, slug string, id uuid.UUID) (map[string]json.RawMessage, error) {
 	all, err := ListAll(ctx, ScheduleFetch(api, slug, client.ScheduleGetParams{}))
 	if err != nil {
-		return fmt.Errorf("read schedules: %w", err)
+		return nil, fmt.Errorf("read schedules: %w", err)
 	}
 	item, err := Find(all, id.String())
 	if err != nil {
-		return fmt.Errorf("find schedule: %w", err)
+		return nil, fmt.Errorf("find schedule: %w", err)
 	}
 	var schedule map[string]json.RawMessage
 	if err := json.Unmarshal(item, &schedule); err != nil {
-		return fmt.Errorf("parse schedule: %w", err)
+		return nil, fmt.Errorf("parse schedule: %w", err)
 	}
 	delete(schedule, "missing_connection_ids")
+	return schedule, nil
+}
+
+// putSchedule replaces the schedule with the body and returns the schedule the API answers with.
+func putSchedule(ctx context.Context, api client.ClientWithResponsesInterface, slug string, id uuid.UUID, body []byte) ([]byte, error) {
+	resp, err := api.SchedulePutWithBodyWithResponse(ctx, slug, id, &client.SchedulePutParams{}, "application/json", bytes.NewReader(body))
+	if err != nil {
+		return nil, failed("update schedule", err)
+	}
+	if err := cli.CheckStatus(resp.StatusCode(), resp.Body); err != nil {
+		return nil, fmt.Errorf("update schedule: %w", err)
+	}
+	return resp.Body, nil
+}
+
+// SetScheduleStatus sends the schedule back as the API gave it, with only its status changed, so fields the CLI does not know are kept.
+func SetScheduleStatus(ctx context.Context, api client.ClientWithResponsesInterface, slug string, id uuid.UUID, status client.ScheduleStatus) error {
+	schedule, err := readSchedule(ctx, api, slug, id)
+	if err != nil {
+		return err
+	}
 	schedule["status"] = json.RawMessage(strconv.Quote(string(status)))
 	body, err := json.Marshal(schedule)
 	if err != nil {
 		return fmt.Errorf("encode schedule: %w", err)
 	}
-
-	resp, err := api.SchedulePutWithBodyWithResponse(ctx, slug, id, &client.SchedulePutParams{}, "application/json", bytes.NewReader(body))
-	if err != nil {
-		return failed("update schedule", err)
-	}
-	if err := cli.CheckStatus(resp.StatusCode(), resp.Body); err != nil {
-		return fmt.Errorf("update schedule: %w", err)
-	}
-	return nil
+	_, err = putSchedule(ctx, api, slug, id, body)
+	return err
 }
 
 // DeleteSchedule deletes a schedule that has never run; the API answers 409 for one that has.
