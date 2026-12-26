@@ -36,6 +36,7 @@ const help = ` :       go to a screen, such as :projects
  s, S    sort by the next column, reverse the order
  Esc     back, or clear the filter
  r, p    run or restore, pause or resume the row
+ n, e    new, edit the schedule under the row
  c       check a connection
  ctrl+d  delete the row
  ?       this help
@@ -221,6 +222,8 @@ func (m *Model) frame() string {
 	var prompt []string
 	if m.pending != nil {
 		prompt = strings.Split(ansi.Wrap(m.pendingText(), m.width, ""), "\n")
+	} else if m.form != nil {
+		prompt = strings.Split(ansi.Wrap(m.formText(), m.width, ""), "\n")
 	}
 	window := max(1, m.height-2-max(1, len(prompt)))
 	var title string
@@ -257,6 +260,14 @@ func (m *Model) frame() string {
 		for _, ra := range s.view.Actions {
 			if (!ra.Changes || !cli.ReadOnly()) && m.offered(ra) && s.cursor < len(rows) && ra.why(rows[s.cursor]) == "" {
 				keys.WriteString("<" + ra.Key + "> " + ra.Label + "  ")
+			}
+		}
+		if form := s.view.Form; form != nil && !cli.ReadOnly() {
+			if m.permitted(form.Create) {
+				keys.WriteString("<n> new  ")
+			}
+			if m.permitted(form.Update) && s.cursor < len(rows) {
+				keys.WriteString("<e> edit  ")
 			}
 		}
 		footer = faint.Render(" " + keys.String() + "<enter> open  <d> details  <y> yaml  </> filter  <:> go to  <s> sort  <?> help")

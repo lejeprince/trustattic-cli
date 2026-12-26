@@ -53,6 +53,8 @@ var All = []Action{
 	{ID: "schedule.history", Operations: []string{"ScheduleGetHistory"}, Permission: ProjectView},
 	{ID: "schedule.run", Operations: []string{"ScheduleRunPost"}, Permission: ScheduleManage, Confirm: ConfirmYes,
 		Warning: "This runs the schedule now. It creates backups in the customer's cloud account and costs money."},
+	{ID: "schedule.create", Operations: []string{"SchedulePost"}, Permission: ScheduleManage, Confirm: ConfirmYes},
+	{ID: "schedule.update", Operations: []string{"SchedulePut"}, Permission: ScheduleManage, Confirm: ConfirmYes},
 	{ID: "schedule.pause", Operations: []string{"SchedulePut"}, Permission: ScheduleManage, Confirm: ConfirmYes},
 	{ID: "schedule.resume", Operations: []string{"SchedulePut"}, Permission: ScheduleManage},
 	{ID: "schedule.delete", Operations: []string{"ScheduleDelete"}, Permission: ScheduleManage, Confirm: ConfirmYes},
