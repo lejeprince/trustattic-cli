@@ -293,6 +293,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.onSubmit(msg)
 	case tea.KeyPressMsg:
 		cmd = m.onKey(msg)
+	case tea.PasteMsg:
+		if m.form != nil && !m.form.sending {
+			m.form.err = ""
+			m.input, cmd = m.input.Update(msg)
+		}
 	}
 
 	// Keep the cursor on a row and the rows around it on screen.

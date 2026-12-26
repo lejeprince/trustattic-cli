@@ -295,3 +295,43 @@ func TestScheduleForm_EscWhileSendingDoesNotLoseTheAnswer(t *testing.T) {
 	require.NotContains(t, frame(m), "Retention amount")
 	require.Contains(t, footer(m), "Done: created schedule")
 }
+
+func TestScheduleForm_EditPromptsSayAnEmptyRetentionLeavesItAsItIs(t *testing.T) {
+	m, _ := schedulesScreen(t, withRoute("/project/p/schedule", list(existingDoc)))
+	typ(m, "e")
+	skip(m, 9)
+	require.Contains(t, frame(m), "Retention days")
+	require.Contains(t, frame(m), "empty: leave as it is")
+	require.Contains(t, frame(m), "schedule update --file")
+	skip(m, 1)
+	require.Contains(t, frame(m), "Retention amount")
+	require.Contains(t, frame(m), "empty: leave as it is")
+
+	m, _ = schedulesScreen(t, nil)
+	typ(m, "n")
+	skip(m, 1)
+	answer(m, connID)
+	skip(m, 5)
+	answer(m, "daily")
+	answer(m, "disk=snapshot")
+	require.Contains(t, frame(m), "Retention days")
+	require.Contains(t, frame(m), "empty: keep them")
+	require.NotContains(t, frame(m), "leave as it is", "a new schedule has nothing to leave")
+}
+
+func TestScheduleForm_APastedIdFillsTheStep(t *testing.T) {
+	m, platform := schedulesScreen(t, nil)
+	typ(m, "n")
+	answer(m, "nightly")
+	send(m, tea.PasteMsg{Content: connID})
+	require.Contains(t, frame(m), connID, "the pasted id is in the input")
+	press(m, tea.KeyEnter)
+	skip(m, 5)
+	answer(m, "daily")
+	answer(m, "disk=snapshot")
+	skip(m, 2)
+
+	got := platform.changes()
+	require.Len(t, got, 1)
+	require.Contains(t, got[0].Body, `"connection_ids":["`+connID+`"]`)
+}

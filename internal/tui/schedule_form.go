@@ -95,6 +95,11 @@ func scheduleSteps(r Row) []Step {
 		pair, _ := item.(map[string]any)
 		backupTypes = append(backupTypes, text(pair["resource_type"])+"="+text(pair["backup_type"]))
 	}
+	daysEmpty, amountEmpty := "keep them", "no cap"
+	if r != nil {
+		daysEmpty = "leave as it is; schedule update --file with null removes it"
+		amountEmpty = daysEmpty
+	}
 	number := func(answer string) string {
 		if _, err := strconv.Atoi(answer); answer != "" && err != nil {
 			return "A whole number, or nothing"
@@ -145,8 +150,8 @@ func scheduleSteps(r Row) []Step {
 				return ""
 			},
 		},
-		stepRetentionDays:   {Prompt: "Retention days: delete backups older than this many days (empty: keep them)", Initial: text(lookup(r, "settings.backup.retention.days")), Refuse: number},
-		stepRetentionAmount: {Prompt: "Retention amount: keep at most this many of the newest backups (empty: no cap)", Initial: text(lookup(r, "settings.backup.retention.amount")), Refuse: number},
+		stepRetentionDays:   {Prompt: "Retention days: delete backups older than this many days (empty: " + daysEmpty + ")", Initial: text(lookup(r, "settings.backup.retention.days")), Refuse: number},
+		stepRetentionAmount: {Prompt: "Retention amount: keep at most this many of the newest backups (empty: " + amountEmpty + ")", Initial: text(lookup(r, "settings.backup.retention.amount")), Refuse: number},
 	}
 }
 
