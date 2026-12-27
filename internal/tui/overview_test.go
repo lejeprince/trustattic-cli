@@ -169,3 +169,17 @@ func TestOverview_TheProjectsScreenOpensAProjectOnIt(t *testing.T) {
 	require.Contains(t, title(m), "Overview")
 	require.Contains(t, header(m), "project: acme")
 }
+
+func TestOverview_AFailedReadShowsFailedAndNeverProtected(t *testing.T) {
+	for _, read := range []string{"connection", "schedule", "backup", "notification"} {
+		t.Run(read, func(t *testing.T) {
+			m, _ := startAppWith(t, "shop", func(f *fake) {
+				protected(f)
+				f.failing["GET /project/shop/"+read] = 500
+			})
+
+			require.Contains(t, frame(m), "Failed")
+			require.NotContains(t, frame(m), "PROTECTED")
+		})
+	}
+}

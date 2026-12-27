@@ -120,7 +120,7 @@ func plain(n *yaml.Node) (any, error) {
 		}
 		return plain(n.Content[0])
 	case yaml.AliasNode:
-		return plain(n.Alias)
+		return nil, errors.New("aliases are not supported")
 	case yaml.MappingNode:
 		object := make(map[string]any, len(n.Content)/2)
 		for i := 0; i < len(n.Content); i += 2 {

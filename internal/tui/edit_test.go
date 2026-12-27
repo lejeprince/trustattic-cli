@@ -2,11 +2,13 @@ package tui
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/stretchr/testify/require"
 )
 
@@ -248,4 +250,45 @@ func TestYAMLEdit_ADateTypedWithoutQuotesStaysText(t *testing.T) {
 	typ(m, "y")
 
 	require.Contains(t, platform.changes()[0].Body, `"name":"2026-12-27"`)
+}
+
+func TestYAMLEdit_EveryLineOfALongDiffIsShownWhileTheQuestionIsAsked(t *testing.T) {
+	m, _, dir := editing(t, existingDoc)
+	typ(m, "e")
+	saveAs(t, m, dir, func(text string) string {
+		for i := range 60 {
+			text += fmt.Sprintf("note_%02d: x\n", i)
+		}
+		return text
+	})
+
+	shown := map[string]bool{}
+	for range 10 {
+		for _, line := range strings.Split(frame(m), "\n") {
+			shown[strings.TrimSpace(line)] = true
+		}
+		press(m, tea.KeyPgDown)
+	}
+
+	for i := range 60 {
+		require.True(t, shown[fmt.Sprintf("+note_%02d: x", i)], "line %d of the diff was never shown", i)
+	}
+}
+
+func TestYAMLEdit_AnAliasIsRefusedAndSendsNothing(t *testing.T) {
+	for name, doc := range map[string]string{
+		"a cycle":  "name: &a [*a]\n",
+		"an alias": "name: &a nightly\nother: *a\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, platform, dir := editing(t, existingDoc)
+			typ(m, "e")
+
+			saveAs(t, m, dir, func(string) string { return doc })
+
+			require.Contains(t, footer(m), "aliases are not supported")
+			require.Empty(t, platform.changes())
+			require.Empty(t, editorFile(t, dir))
+		})
+	}
 }

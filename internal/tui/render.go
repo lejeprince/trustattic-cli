@@ -248,6 +248,7 @@ func (m *Model) frame() string {
 	}
 	if m.mode == modeText {
 		title = " " + bold.Render(m.textTitle)
+		m.viewport.SetHeight(window)
 		body = strings.Split(m.viewport.View(), "\n")
 	} else {
 		rows := m.visible()

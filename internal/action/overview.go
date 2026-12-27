@@ -127,7 +127,7 @@ func Overview(ctx context.Context, api client.ClientWithResponsesInterface, slug
 		case string(client.DISABLED):
 			paused++
 		}
-		if slices.ContainsFunc(s.Selector.ConnectionIDs, func(id string) bool { return !exists[id] }) {
+		if s.Status == string(client.ENABLED) && slices.ContainsFunc(s.Selector.ConnectionIDs, func(id string) bool { return !exists[id] }) {
 			broken++
 		}
 	}
@@ -179,8 +179,11 @@ func Overview(ctx context.Context, api client.ClientWithResponsesInterface, slug
 		}
 	}
 	notificationRow := OverviewRow{Area: "notifications", State: "OK", Summary: "no open notification"}
-	if open > 0 {
-		notificationRow.State, notificationRow.Summary = "ATTENTION", counted(open, "open notification")
+	switch {
+	case len(items) >= overviewPage:
+		notificationRow.State, notificationRow.Summary = "ATTENTION", fmt.Sprintf("%d or more open notifications", open)
+	case open > 0:
+		notificationRow.State, notificationRow.Summary = "ATTENTION", plural(open, "open notification")
 	}
 
 	protection := OverviewRow{Area: "protection", State: "PROTECTED", Summary: "a connection works, a schedule runs and no backup failed in the last 24 hours"}

@@ -4,6 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -45,6 +49,10 @@ func schedule(id, status string, connections ...string) string {
 
 func failedBackup(age time.Duration) string {
 	return fmt.Sprintf(`{"id":%q,"status":"FAILED","created_at":%q}`, id1, time.Now().Add(-age).UTC().Format(time.RFC3339))
+}
+
+func notice(status string) string {
+	return fmt.Sprintf(`{"id":%q,"kind":"backup_failed","status":%q}`, id1, status)
 }
 
 func TestOverview_SumsUpTheProjectFromExistingReads(t *testing.T) {
@@ -147,4 +155,105 @@ func TestOverview_CommandAndScreenShowTheSameRows(t *testing.T) {
 	for _, r := range fromScreen {
 		require.Equal(t, r, fromCommand[r.Area])
 	}
+}
+
+func TestOverview_OpenNotificationsNoneOneTwoAndAFullPage(t *testing.T) {
+	page := func(open, resolved int) []string {
+		var items []string
+		for range open {
+			items = append(items, notice("open"))
+		}
+		for range resolved {
+			items = append(items, notice("resolved"))
+		}
+		return items
+	}
+	for name, c := range map[string]struct {
+		notifications []string
+		state, said   string
+	}{
+		"none":                      {nil, "OK", "no open notification"},
+		"only a resolved one":       {page(0, 1), "OK", "no open notification"},
+		"one open and one resolved": {page(1, 1), "ATTENTION", "1 open notification"},
+		"two open":                  {page(2, 0), "ATTENTION", "2 open notifications"},
+		"a full page with 40 open":  {page(40, 60), "ATTENTION", "40 or more open notifications"},
+		"a full page all resolved":  {page(0, 100), "ATTENTION", "0 or more open notifications"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			platform(t, map[string]string{
+				"/project/acme/connection":   envelope(connection(id1, "STATUS_OK")),
+				"/project/acme/schedule":     envelope(schedule(id2, "ENABLED", id1)),
+				"/project/acme/backup":       envelope(),
+				"/project/acme/notification": envelope(c.notifications...),
+			})
+
+			row := overviewOf(t)["notifications"]
+
+			require.Equal(t, c.state, row.State)
+			require.Equal(t, c.said, row.Summary)
+		})
+	}
+}
+
+func TestOverview_APausedScheduleWithADeletedConnectionIsNotARisk(t *testing.T) {
+	platform(t, map[string]string{
+		"/project/acme/connection":   envelope(connection(id1, "STATUS_OK")),
+		"/project/acme/schedule":     envelope(schedule(id2, "ENABLED", id1), schedule(id3, "DISABLED", id4)),
+		"/project/acme/backup":       envelope(),
+		"/project/acme/notification": envelope(),
+	})
+
+	rows := overviewOf(t)
+
+	require.Equal(t, "OK", rows["schedules"].State)
+	require.Equal(t, "2 schedules: 1 enabled, 1 paused", rows["schedules"].Summary)
+	require.Equal(t, "PROTECTED", rows["protection"].State)
+}
+
+func TestOverview_AFailedReadIsAnErrorAndNeverProtected(t *testing.T) {
+	routes := map[string]string{
+		"/project/acme/connection":   envelope(connection(id1, "STATUS_OK")),
+		"/project/acme/schedule":     envelope(schedule(id2, "ENABLED", id1)),
+		"/project/acme/backup":       envelope(),
+		"/project/acme/notification": envelope(),
+	}
+	for _, read := range []string{"connection", "schedule", "backup", "notification"} {
+		t.Run(read, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasSuffix(r.URL.Path, "/"+read) {
+					w.WriteHeader(http.StatusInternalServerError)
+					_, _ = io.WriteString(w, `{"message":"boom"}`)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, routes[r.URL.Path])
+			}))
+			t.Cleanup(srv.Close)
+			isolate(t, srv.URL)
+
+			out, err := execute(t, "overview", "--project", "acme", "-o", "json")
+
+			require.Error(t, err)
+			require.NotContains(t, out, "PROTECTED")
+		})
+	}
+}
+
+func TestOverview_ReadsTheConnectionsOnce(t *testing.T) {
+	calls := platform(t, map[string]string{
+		"/project/acme/connection":   envelope(connection(id1, "STATUS_OK")),
+		"/project/acme/schedule":     envelope(schedule(id2, "ENABLED", id1)),
+		"/project/acme/backup":       envelope(),
+		"/project/acme/notification": envelope(),
+	})
+
+	overviewOf(t)
+
+	var reads int
+	for _, c := range *calls {
+		if c.Path == "/project/acme/connection" {
+			reads++
+		}
+	}
+	require.Equal(t, 1, reads, "a second read could fail unseen")
 }
