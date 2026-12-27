@@ -69,6 +69,8 @@ Every read is a `list` or a `get`:
 | `schedule list`, `schedule get <id>`, `schedule history <id>` | `--status` |
 | `backup list`, `backup get <id>` | `--schedule-id`, `--resource-id`, `--connection-id`, `--run-id`, `--backup-type`, `--status` |
 | `restore list`, `restore get <id>` | `--backup-id`, `--restored-resource-id`, `--original-resource-id`, `--status` |
+| `copy list <backup-id>` | |
+| `notification list` | |
 | `activity list` | `--project-id`, `--account-id`, `--token-id`, `--action`, `--kind`, `--from`, `--to` |
 | `account list`, `token list` | `--type` (account), `--account-id` (token) |
 | `permission list` | |
@@ -105,6 +107,7 @@ Actions on what exists:
 | `schedule pause <id>`, `schedule delete <id>` | yes |
 | `schedule resume <id>` | no |
 | `backup restore <id> [--advanced field=value]` | yes |
+| `backup copy <id> --bucket <name>` | yes: it writes the backup to a bucket of yours and costs money |
 | `member remove <account-id>` | yes: type the name |
 | `member leave` | yes |
 | `token revoke <id>` | yes: type the name |
@@ -126,6 +129,7 @@ In the app, `n` makes a new item, `e` edits the row, `i` invites and `l` leaves 
 An action that asks needs `--yes`, or an answer at a terminal; without either it exits with `2`.
 `--readonly` (or `TRUSTATTIC_READONLY=1`; any value that is not clearly off, such as `0` or `false`, turns it on) stops every change before a request is sent. `connection check` still runs: it reads the credentials and changes nothing you configured.
 A write that times out says the result is unknown: look at the list before you try again.
+In the app, `c` on a backup asks for the bucket, warns about the cost and asks yes or no; `:copies` lists the copies of the backup named with `/backup_id=<id>`, and `:notifications` lists the project's problems, where Enter opens the screen of what a notification is about.
 A schedule that has run cannot be deleted; pause it. `--advanced` takes the API's own fields of a restore:
 `name`, `zone`, `volume_type`, `kms_key_id`, `size_gb`, `iops`, `throughput_mibps` (disk) or `network_ref` (database).
 

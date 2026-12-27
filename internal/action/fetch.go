@@ -106,6 +106,27 @@ func RestoreFetch(api client.ClientWithResponsesInterface, slug string, params c
 	}
 }
 
+// CopyFetch ignores the page: the API lists every copy of a backup at once, newest first.
+func CopyFetch(api client.ClientWithResponsesInterface, slug string, backupID uuid.UUID, editors ...client.RequestEditorFn) Fetch {
+	return func(ctx context.Context, _ *client.Pagination) ([]byte, int, error) {
+		resp, err := api.BackupCopyGetWithResponse(ctx, slug, backupID, &client.BackupCopyGetParams{}, editors...)
+		if err != nil {
+			return nil, 0, err
+		}
+		return resp.Body, resp.StatusCode(), nil
+	}
+}
+
+func NotificationFetch(api client.ClientWithResponsesInterface, slug string, editors ...client.RequestEditorFn) Fetch {
+	return func(ctx context.Context, pg *client.Pagination) ([]byte, int, error) {
+		resp, err := api.NotificationGetWithResponse(ctx, slug, &client.NotificationGetParams{Pagination: pg}, editors...)
+		if err != nil {
+			return nil, 0, err
+		}
+		return resp.Body, resp.StatusCode(), nil
+	}
+}
+
 func ActivityFetch(api client.ClientWithResponsesInterface, params client.ActivityLogGetParams, editors ...client.RequestEditorFn) Fetch {
 	return func(ctx context.Context, pg *client.Pagination) ([]byte, int, error) {
 		params.Pagination = pg

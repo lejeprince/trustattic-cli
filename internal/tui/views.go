@@ -22,6 +22,7 @@ import (
 var (
 	errNoProject  = errors.New("no project is open: open one on :projects")
 	errNoSchedule = errors.New("runs belong to a schedule: open one on :schedules, or filter with /schedule_id=<id>")
+	errNoBackup   = errors.New("copies belong to a backup: filter with /backup_id=<id>")
 )
 
 // rowID is the id of a row as a UUID.
@@ -46,7 +47,7 @@ func accountRowID(r Row) (uuid.UUID, error) {
 func Views(api client.ClientWithResponsesInterface) []View {
 	return []View{
 		ProjectsView(api), connectionsView(api), resourcesView(api), schedulesView(api), runsView(api), backupsView(api),
-		restoresView(api), activityView(api), membersView(api), accountsView(api), tokensView(api),
+		restoresView(api), copiesView(api), notificationsView(api), activityView(api), membersView(api), accountsView(api), tokensView(api),
 	}
 }
 
@@ -365,6 +366,16 @@ func backupsView(api client.ClientWithResponsesInterface) View {
 					_, err = action.RestoreBackup(ctx, api, project, id, body)
 					return "", err
 				}},
+			{Key: "c", Label: "copy", Noun: "backup", Action: action.Get("backup.copy"), Changes: true,
+				Form: []Field{{Prompt: "Bucket that receives the copy: ", Required: true}},
+				Run: func(ctx context.Context, project string, r Row, fields []string) (string, error) {
+					id, err := rowID(r)
+					if err != nil {
+						return "", err
+					}
+					_, err = action.CopyBackup(ctx, api, project, id, fields[0])
+					return "", err
+				}},
 		},
 		Filters: []string{"schedule_id", "resource_id", "connection_id", "run_id", "backup_type", "status"},
 		Fetch: inProject(func(ctx context.Context, q Query) (Page, error) {
@@ -442,6 +453,62 @@ func restoresView(api client.ClientWithResponsesInterface) View {
 		Fetch: inProject(func(ctx context.Context, q Query) (Page, error) {
 			return listPage(ctx, q, action.RestoreFetch(api, q.Project, client.RestoreGetParams{}, withFilters(q.Filters)))
 		}),
+	}
+}
+
+// copiesView lists the copies of the backup in the backup_id filter.
+func copiesView(api client.ClientWithResponsesInterface) View {
+	return View{
+		Name:   "copies",
+		Title:  "Copies",
+		Action: "copy.list",
+		// The API lists the copies of a backup newest first and takes no order.
+		Columns: []Column{
+			{Title: "BUCKET", Key: "bucket", NoSort: true},
+			{Title: "STATUS", Key: "status", Status: true, NoSort: true},
+			{Title: "RESTORABLE", Key: "restorable", NoSort: true},
+			{Title: "LOCATION", Key: "location", NoSort: true},
+		},
+		Filters: []string{"backup_id"},
+		Fetch: inProject(func(ctx context.Context, q Query) (Page, error) {
+			id, err := uuid.Parse(q.Filters["backup_id"])
+			if err != nil {
+				return Page{}, errNoBackup
+			}
+			return listPage(ctx, q, action.CopyFetch(api, q.Project, id))
+		}),
+	}
+}
+
+// notificationsView lists the problems of the open project. Enter opens the screen of what a notification is about.
+func notificationsView(api client.ClientWithResponsesInterface) View {
+	return View{
+		Name:   "notifications",
+		Title:  "Notifications",
+		Action: "notification.list",
+		Columns: []Column{
+			{Title: "WHEN", Key: "created_at"},
+			{Title: "SEVERITY", Key: "severity"},
+			{Title: "KIND", Key: "kind"},
+			{Title: "STATUS", Key: "status", NoSort: true},
+			{Title: "SUBJECT", Key: "subject_type", NoSort: true},
+			{Title: "MESSAGE", Key: "message", NoSort: true},
+		},
+		Fetch: inProject(func(ctx context.Context, q Query) (Page, error) {
+			return listPage(ctx, q, action.NotificationFetch(api, q.Project))
+		}),
+		// The lists have no filter by id, so the subject's screen is not narrowed to it; a subject with no screen shows the details.
+		Open: func(r Row) Target {
+			switch text(r["subject_type"]) {
+			case "resource":
+				return Target{Screen: "resources"}
+			case "connection":
+				return Target{Screen: "connections"}
+			case "schedule":
+				return Target{Screen: "schedules"}
+			}
+			return Target{}
+		},
 	}
 }
 
