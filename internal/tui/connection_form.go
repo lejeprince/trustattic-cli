@@ -114,15 +114,15 @@ func connectionForm(api client.ClientWithResponsesInterface) *Form {
 			}
 			var connection struct{ ID uuid.UUID }
 			if err := json.Unmarshal(saved, &connection); err != nil {
-				return "", fmt.Errorf("saved, but the connection is not readable: %w", err)
+				return "saved, but the connection is not readable: " + err.Error(), nil
 			}
 			body, err := action.CheckConnection(ctx, api, project, connection.ID)
 			if err != nil {
-				return "", fmt.Errorf("saved, but the check did not run: %w", err)
+				return "saved, but the check did not run: " + err.Error(), nil
 			}
 			var report Row
 			if err := json.Unmarshal(body, &report); err != nil {
-				return "", fmt.Errorf("parse report: %w", err)
+				return "saved, but the check report is not readable: " + err.Error(), nil
 			}
 			return details(report, nil), nil
 		},

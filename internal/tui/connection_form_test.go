@@ -347,3 +347,21 @@ func TestForm_FitsASmallScreen(t *testing.T) {
 	require.Contains(t, frame(m), "Role ARN")
 	requireFits(t, m, 80, 20)
 }
+
+func TestForm_AKeylessCheckThatFailsAfterSavingClosesTheFormAndSaysSo(t *testing.T) {
+	m, platform := startAppWith(t, "shop", func(f *fake) {
+		forms(f)
+		f.failing["GET /project/shop/connection/"+newID+"/check"] = 500
+	})
+
+	typ(m, "n")
+	answer(m, "prod")
+	answer(m, "aws")
+	answer(m, "keyless")
+	answer(m, roleARN)
+
+	require.NotContains(t, frame(m), "New connection", "the connection is saved, so the form is closed")
+	require.Contains(t, frame(m), "saved, but the check did not run")
+	enter(m)
+	require.Len(t, platform.changes(), 1, "a second enter does not save the connection again")
+}
