@@ -12,8 +12,6 @@ import (
 	"unicode"
 
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
-	"github.com/trustattic/trustattic-cli/internal/cli"
 )
 
 var (
@@ -24,12 +22,15 @@ var (
 )
 
 var (
-	bold  = lipgloss.NewStyle().Bold(true)
-	faint = lipgloss.NewStyle().Faint(true)
+	bold    = lipgloss.NewStyle().Bold(true)
+	faint   = lipgloss.NewStyle().Faint(true)
+	reverse = lipgloss.NewStyle().Reverse(true)
 )
 
-const help = ` :       go to a screen, such as :projects
+const help = ` :       go to a screen, such as :projects; :backups shop opens it in that project; tab completes
  /       filter the loaded rows; /key=value filters in the API
+ 1-9     switch to the numbered project and stay on the same kind of screen
+ u       on the projects screen: use the project under the cursor
  Enter   open what is under the row, or its details
  d       details of the row
  y       the row as YAML
@@ -38,9 +39,10 @@ const help = ` :       go to a screen, such as :projects
  Esc     back, or clear the selection and the filter
  r, p    run or restore, pause or resume the row
  c       check a connection, copy a backup to a bucket
- n, e    new item, edit the row (invite on members, leave on members: i, l)
- e       on a schedule: edit it as YAML in $EDITOR
+ n, e    new item, edit the row; on a schedule e edits it as YAML in $EDITOR (members: i invites, l leaves)
  ctrl+d  delete, remove or revoke the row
+ ctrl+r  refresh now
+ ctrl+e  show or hide the header
  ?       this help
  :q      quit (ctrl+c too)`
 
@@ -102,7 +104,7 @@ func cell(r Row, c Column) string {
 		return cmp.Or(full[strings.LastIndexAny(full, ":/")+1:], "unknown")
 	}
 	if at, err := time.Parse(time.RFC3339, full); err == nil {
-		return at.Format(time.RFC3339)
+		return at.Local().Format("2006-01-02 15:04")
 	}
 	return full
 }
@@ -112,6 +114,9 @@ func details(r Row, explain map[string]string) string {
 	lines := make(map[string]string, len(r)+len(explain))
 	for k, v := range r {
 		lines[clean(k)] = text(v)
+		if at, err := time.Parse(time.RFC3339, text(v)); err == nil {
+			lines[clean(k)] = at.Local().Format("2006-01-02 15:04:05 MST")
+		}
 	}
 	for k, v := range explain {
 		lines[clean(k)] = clean(v)
@@ -123,20 +128,30 @@ func details(r Row, explain map[string]string) string {
 	return b.String()
 }
 
+// statusColour is the style of a row in this state: failed, degraded and missing red, waiting yellow, switched off grey, anything else plain.
 func statusColour(status string) lipgloss.Style {
 	switch status {
-	case "AVAILABLE", "STATUS_OK", "ENABLED", "ACTIVE", "OK", "PROTECTED":
-		return lipgloss.NewStyle().Foreground(statusGreen)
+	case "FAILED", "STATUS_FAILED", "STATUS_DEGRADED", "DEGRADED", "MISSING", "AT RISK":
+		return lipgloss.NewStyle().Foreground(statusRed)
 	case "QUEUED", "IN_PROGRESS", "STATUS_PENDING", "INVITED", "ATTENTION":
 		return lipgloss.NewStyle().Foreground(statusYellow)
-	case "FAILED", "STATUS_FAILED", "STATUS_DEGRADED", "MISSING", "AT RISK":
-		return lipgloss.NewStyle().Foreground(statusRed)
+	case "DISABLED", "INACTIVE", "PAUSED":
+		return lipgloss.NewStyle().Foreground(statusGrey)
 	}
-	return lipgloss.NewStyle().Foreground(statusGrey)
+	return lipgloss.NewStyle()
 }
 
-// tableLines draws the column header and the rows from the offset on, at most window lines.
-func (m *Model) tableLines(rows []Row, window int) []string {
+// cellText is the cell of column j of the row; the open project is marked with * on the screen where u uses a project.
+func (m *Model) cellText(r Row, j int) string {
+	s := &m.screen
+	if j == 0 && s.view.Use && text(r["slug"]) == m.project {
+		return cell(r, s.view.Columns[0]) + " *"
+	}
+	return cell(r, s.view.Columns[j])
+}
+
+// tableLines draws the column header and the rows from the offset on, window lines at most, each inner columns wide.
+func (m *Model) tableLines(rows []Row, window, inner int) []string {
 	s := &m.screen
 	titles := make([]string, len(s.view.Columns))
 	widths := make([]int, len(titles))
@@ -149,7 +164,7 @@ func (m *Model) tableLines(rows []Row, window int) []string {
 		}
 		widths[i] = lipgloss.Width(titles[i])
 		for _, r := range rows {
-			widths[i] = max(widths[i], lipgloss.Width(cell(r, c)))
+			widths[i] = max(widths[i], lipgloss.Width(m.cellText(r, i)))
 		}
 		if !c.Wide {
 			widths[i] = min(widths[i], 40)
@@ -159,7 +174,7 @@ func (m *Model) tableLines(rows []Row, window int) []string {
 	for _, w := range widths {
 		total += w
 	}
-	for total > m.width {
+	for total > inner {
 		widest := slices.Index(widths, slices.Max(widths))
 		if widths[widest] <= 4 {
 			break
@@ -168,34 +183,36 @@ func (m *Model) tableLines(rows []Row, window int) []string {
 		total--
 	}
 
-	lines := []string{"  "}
+	head := "  "
 	for i, title := range titles {
-		lines[0] += bold.Render(ansi.Truncate(title, widths[i], "…")) + strings.Repeat(" ", max(0, widths[i]-lipgloss.Width(title))) + "  "
+		head += fit(title, widths[i]) + "  "
 	}
+	lines := []string{bold.Render(fit(head, inner))}
 	for i := s.offset; i < min(s.offset+window-1, len(rows)); i++ {
 		line := " "
 		if i == s.cursor {
-			line = bold.Render(">")
+			line = ">"
 		}
 		if s.selected[m.rowKey(rows[i])] {
-			line += bold.Render("*")
+			line += "*"
 		} else {
 			line += " "
 		}
-		for j, c := range s.view.Columns {
-			shown := ansi.Truncate(cell(rows[i], c), widths[j], "…")
-			pad := strings.Repeat(" ", max(0, widths[j]-lipgloss.Width(shown)))
-			switch {
-			case c.Status:
-				line += statusColour(text(lookup(rows[i], c.Key))).Render(shown) + pad
-			case i == s.cursor:
-				line += bold.Render(shown) + pad
-			default:
-				line += shown + pad
+		style := lipgloss.NewStyle()
+		for _, c := range s.view.Columns {
+			if c.Status {
+				style = statusColour(text(lookup(rows[i], c.Key)))
+				break
 			}
-			line += "  "
 		}
-		lines = append(lines, line)
+		for j := range s.view.Columns {
+			line += fit(m.cellText(rows[i], j), widths[j]) + "  "
+		}
+		line = fit(line, inner)
+		if i == s.cursor {
+			style = style.Reverse(true)
+		}
+		lines = append(lines, style.Render(line))
 	}
 	return lines
 }
@@ -207,124 +224,4 @@ func pairs(filters map[string]string) []string {
 		out = append(out, k+"="+filters[k])
 	}
 	return out
-}
-
-// frame is the whole screen: header, title, body and footer, height lines of at most width.
-func (m *Model) frame() string {
-	if m.width == 0 || m.height == 0 {
-		return ""
-	}
-	s := &m.screen
-
-	apiStatus := bold.Render("API ...")
-	if s.err != nil {
-		apiStatus = lipgloss.NewStyle().Foreground(statusRed).Render("API failing")
-	} else if s.loaded {
-		apiStatus = lipgloss.NewStyle().Foreground(statusGreen).Render("API ok")
-	}
-	project := "project: none"
-	if m.project != "" {
-		project = "project: " + clean(m.project) + "  " + clean(m.permissions)
-	}
-	readOnly := ""
-	if cli.ReadOnly() {
-		readOnly = " " + lipgloss.NewStyle().Foreground(statusRed).Bold(true).Render("READ-ONLY")
-	}
-	left := ansi.Truncate(" "+bold.Render("Trustattic")+readOnly+"  "+clean(m.account)+"   "+project, max(0, m.width-lipgloss.Width(apiStatus)-2), "…")
-	header := left + strings.Repeat(" ", max(1, m.width-lipgloss.Width(left)-lipgloss.Width(apiStatus)-1)) + apiStatus
-
-	var prompt []string
-	if m.pending != nil {
-		prompt = strings.Split(ansi.Wrap(m.pendingText(), m.width, ""), "\n")
-	} else if m.form != nil {
-		prompt = strings.Split(ansi.Wrap(m.formText(), m.width, ""), "\n")
-	}
-	window := max(1, m.height-2-max(1, len(prompt)))
-	var title string
-	var body []string
-	footer := faint.Render(" <esc> back  <up/down> scroll")
-	if m.copy != "" {
-		footer = faint.Render(" <c> copy  <esc> back  <up/down> scroll")
-	}
-	if m.mode == modeText {
-		title = " " + bold.Render(m.textTitle)
-		m.viewport.SetHeight(window)
-		body = strings.Split(m.viewport.View(), "\n")
-	} else {
-		rows := m.visible()
-		title = " " + bold.Render(s.view.Title)
-		if filters := slices.Concat(pairs(s.scope), pairs(s.filters)); len(filters) > 0 {
-			title += " (" + clean(strings.Join(filters, ",")) + ")"
-		}
-		if s.text != "" {
-			title += " /" + clean(s.text)
-		}
-		if s.loaded {
-			title += "  " + strconv.Itoa(len(rows))
-			if s.total > len(s.rows) {
-				title += " of " + strconv.Itoa(s.total)
-			}
-			if picked := len(m.selectedRows()); picked > 0 {
-				title += "  " + strconv.Itoa(picked) + " selected"
-			}
-			if len(s.rows) >= maxRows && s.total > maxRows {
-				title += "  showing the first " + strconv.Itoa(maxRows) + " rows"
-			}
-			age := time.Since(s.loadedAt).Round(time.Second)
-			if s.err != nil {
-				title += "  showing data from " + age.String() + " ago, refresh failed: " + clean(s.err.Error())
-			} else {
-				title += "  refreshed " + age.String() + " ago"
-			}
-		}
-		var keys strings.Builder
-		for _, ra := range s.view.Actions {
-			if row, hasRow := m.rowFor(ra); hasRow && (!ra.Changes || !cli.ReadOnly()) && m.offered(ra) && ra.why(row) == "" {
-				keys.WriteString("<" + ra.Key + "> " + ra.Label + "  ")
-			}
-		}
-		if form := s.view.Form; form != nil && !cli.ReadOnly() && m.permitted(form.Create) {
-			keys.WriteString("<n> new  ")
-		}
-		if !cli.ReadOnly() && s.cursor < len(rows) {
-			form, edit := s.view.Form, s.view.Edit
-			if (form != nil && form.Update.ID != "" && m.permitted(form.Update)) || (edit != nil && m.permitted(edit.Action)) {
-				keys.WriteString("<e> edit  ")
-			}
-		}
-		if slices.ContainsFunc(s.view.Actions, func(ra RowAction) bool { return !ra.Create }) {
-			keys.WriteString("<space> select  ")
-		}
-		footer = faint.Render(" " + keys.String() + "<enter> open  <d> details  <y> yaml  </> filter  <:> go to  <s> sort  <?> help")
-
-		switch {
-		case !s.loaded && s.err != nil:
-			body = strings.Split(ansi.Wrap(" Failed: "+clean(s.err.Error())+"\n Retrying every "+m.interval().String()+".", m.width, ""), "\n")
-		case !s.loaded:
-			body = []string{" Loading…"}
-		case len(rows) == 0:
-			body = []string{" No rows."}
-		default:
-			body = m.tableLines(rows, window)
-		}
-	}
-	if m.promptKind != 0 {
-		footer = m.input.View()
-	} else if m.message != "" {
-		footer = " " + clean(m.message)
-	}
-
-	foot := []string{footer}
-	if len(prompt) > 0 {
-		foot = prompt
-	}
-	lines := append([]string{header, title}, body[:min(len(body), window)]...)
-	for len(lines) < m.height-len(foot) {
-		lines = append(lines, "")
-	}
-	lines = append(lines, foot...)
-	for i, line := range lines {
-		lines[i] = ansi.Truncate(line, m.width, "…")
-	}
-	return strings.Join(lines, "\n")
 }

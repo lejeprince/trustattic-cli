@@ -52,14 +52,16 @@ func Views(api client.ClientWithResponsesInterface) []View {
 }
 
 // NewApp builds the app on the overview of the project, or on the projects when none is set.
-func NewApp(api client.ClientWithResponsesInterface, project string) *Model {
+func NewApp(api client.ClientWithResponsesInterface, project, version string) *Model {
 	views := Views(api)
 	first := "projects"
 	if project != "" {
 		first = "overview"
 	}
 	i := slices.IndexFunc(views, func(v View) bool { return v.Name == first })
-	return New(api, project, slices.Concat(views[i:], views[:i])...)
+	m := New(api, project, slices.Concat(views[i:], views[:i])...)
+	m.version = version
+	return m
 }
 
 // withFilters adds the `/key=value` filters to a request, as the API's own query.
@@ -115,9 +117,13 @@ func inProject(fetch func(ctx context.Context, q Query) (Page, error)) func(ctx 
 // ProjectsView lists the projects the account can see. Enter opens one on its overview.
 func ProjectsView(api client.ClientWithResponsesInterface) View {
 	return View{
-		Name:   "projects",
-		Title:  "Projects",
-		Action: "project.list",
+		Name:      "projects",
+		Short:     "proj",
+		Global:    true,
+		Use:       true,
+		OpenLabel: "Overview",
+		Title:     "Projects",
+		Action:    "project.list",
 		Columns: []Column{
 			{Title: "NAME", Key: "name"},
 			{Title: "SLUG", Key: "slug"},
@@ -150,10 +156,11 @@ func ProjectsView(api client.ClientWithResponsesInterface) View {
 // overviewView sums up whether the open project is protected. Enter opens the screen of a row.
 func overviewView(api client.ClientWithResponsesInterface) View {
 	return View{
-		Name:   "overview",
-		Title:  "Overview",
-		Action: "overview.show",
-		ID:     "area",
+		Name:      "overview",
+		OpenLabel: "Open",
+		Title:     "Overview",
+		Action:    "overview.show",
+		ID:        "area",
 		Columns: []Column{
 			{Title: "AREA", Key: "area", NoSort: true},
 			{Title: "STATE", Key: "state", Status: true, NoSort: true},
@@ -184,9 +191,11 @@ func overviewView(api client.ClientWithResponsesInterface) View {
 
 func connectionsView(api client.ClientWithResponsesInterface) View {
 	return View{
-		Name:   "connections",
-		Title:  "Connections",
-		Action: "connection.list",
+		Name:      "connections",
+		Short:     "conn",
+		OpenLabel: "Resources",
+		Title:     "Connections",
+		Action:    "connection.list",
 		Columns: []Column{
 			{Title: "NAME", Key: "name"},
 			{Title: "PROVIDER", Key: "provider_kind", NoSort: true},
@@ -236,9 +245,11 @@ func connectionsView(api client.ClientWithResponsesInterface) View {
 
 func resourcesView(api client.ClientWithResponsesInterface) View {
 	return View{
-		Name:   "resources",
-		Title:  "Resources",
-		Action: "resource.list",
+		Name:      "resources",
+		Short:     "res",
+		OpenLabel: "Backups",
+		Title:     "Resources",
+		Action:    "resource.list",
 		Columns: []Column{
 			{Title: "NAME", Key: "name"},
 			{Title: "TYPE", Key: "resource_type", NoSort: true},
@@ -277,9 +288,11 @@ func resourcesView(api client.ClientWithResponsesInterface) View {
 
 func schedulesView(api client.ClientWithResponsesInterface) View {
 	return View{
-		Name:   "schedules",
-		Title:  "Schedules",
-		Action: "schedule.list",
+		Name:      "schedules",
+		Short:     "sched",
+		OpenLabel: "Runs",
+		Title:     "Schedules",
+		Action:    "schedule.list",
 		Columns: []Column{
 			{Title: "NAME", Key: "name"},
 			{Title: "CRON", Key: "cron_expression"},
@@ -365,9 +378,11 @@ func schedulesView(api client.ClientWithResponsesInterface) View {
 
 func runsView(api client.ClientWithResponsesInterface) View {
 	return View{
-		Name:   "runs",
-		Title:  "Runs",
-		Action: "schedule.history",
+		Name:      "runs",
+		Parent:    "schedules",
+		OpenLabel: "Backups",
+		Title:     "Runs",
+		Action:    "schedule.history",
 		Columns: []Column{
 			{Title: "RUN", Key: "run_id"},
 			{Title: "RUN AT", Key: "run_at"},
@@ -393,9 +408,11 @@ func backupsView(api client.ClientWithResponsesInterface) View {
 	// runs maps a project and a short run id to its lookup, so a refresh does not list the backups again; a run with no backup yet is looked up again after a minute.
 	var runs sync.Map
 	return View{
-		Name:   "backups",
-		Title:  "Backups",
-		Action: "backup.list",
+		Name:      "backups",
+		Short:     "bk",
+		OpenLabel: "Restores",
+		Title:     "Backups",
+		Action:    "backup.list",
 		Columns: []Column{
 			{Title: "TYPE", Key: "backup_type"},
 			{Title: "RESOURCE", Key: "provider_resource_id", ProviderID: true, NoSort: true},
@@ -493,6 +510,7 @@ func fullRunID(ctx context.Context, api client.ClientWithResponsesInterface, pro
 func restoresView(api client.ClientWithResponsesInterface) View {
 	return View{
 		Name:   "restores",
+		Short:  "rs",
 		Title:  "Restores",
 		Action: "restore.list",
 		Columns: []Column{
@@ -513,6 +531,7 @@ func restoresView(api client.ClientWithResponsesInterface) View {
 func copiesView(api client.ClientWithResponsesInterface) View {
 	return View{
 		Name:   "copies",
+		Parent: "backups",
 		Title:  "Copies",
 		Action: "copy.list",
 		// The API lists the copies of a backup newest first and takes no order.
@@ -536,9 +555,10 @@ func copiesView(api client.ClientWithResponsesInterface) View {
 // notificationsView lists the problems of the open project. Enter opens the screen of what a notification is about.
 func notificationsView(api client.ClientWithResponsesInterface) View {
 	return View{
-		Name:   "notifications",
-		Title:  "Notifications",
-		Action: "notification.list",
+		Name:      "notifications",
+		OpenLabel: "Open",
+		Title:     "Notifications",
+		Action:    "notification.list",
 		Columns: []Column{
 			{Title: "WHEN", Key: "created_at"},
 			{Title: "SEVERITY", Key: "severity"},
@@ -569,6 +589,7 @@ func notificationsView(api client.ClientWithResponsesInterface) View {
 func activityView(api client.ClientWithResponsesInterface) View {
 	return View{
 		Name:   "activity",
+		Short:  "act",
 		Title:  "Activity",
 		Action: "activity.list",
 		// The API documents no order fields for the activity log, so no column sorts.
@@ -676,10 +697,13 @@ func membersView(api client.ClientWithResponsesInterface) View {
 
 func accountsView(api client.ClientWithResponsesInterface) View {
 	return View{
-		Name:   "accounts",
-		Title:  "Accounts",
-		Action: "account.list",
-		ID:     "account.id",
+		Name:      "accounts",
+		Short:     "acc",
+		Global:    true,
+		OpenLabel: "Tokens",
+		Title:     "Accounts",
+		Action:    "account.list",
+		ID:        "account.id",
 		Columns: []Column{
 			{Title: "NAME", Key: "account.name", NoSort: true},
 			{Title: "EMAIL", Key: "account.email", NoSort: true},
@@ -733,6 +757,8 @@ func accountsView(api client.ClientWithResponsesInterface) View {
 func tokensView(api client.ClientWithResponsesInterface) View {
 	return View{
 		Name:   "tokens",
+		Short:  "tok",
+		Global: true,
 		Title:  "Tokens",
 		Action: "token.list",
 		Columns: []Column{

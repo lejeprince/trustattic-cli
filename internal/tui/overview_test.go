@@ -33,7 +33,7 @@ func protected(f *fake) {
 // overviewRow is the line of the table that starts with the area.
 func overviewRow(m *Model, area string) string {
 	for _, line := range strings.Split(frame(m), "\n") {
-		if strings.HasPrefix(strings.TrimLeft(line, " >*"), area+" ") {
+		if strings.HasPrefix(strings.TrimLeft(line, "│ >*"), area+" ") {
 			return line
 		}
 	}
@@ -167,7 +167,7 @@ func TestOverview_TheProjectsScreenOpensAProjectOnIt(t *testing.T) {
 	press(m, tea.KeyEnter)
 
 	require.Contains(t, title(m), "Overview")
-	require.Contains(t, header(m), "project: acme")
+	require.Contains(t, header(m), "Project: acme")
 }
 
 func TestOverview_AFailedReadShowsFailedAndNeverProtected(t *testing.T) {

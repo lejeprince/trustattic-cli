@@ -61,6 +61,8 @@ type Page struct {
 // Target is what Enter opens on a row: a screen and the filters it keeps while it is open.
 type Target struct {
 	Screen string
+	// Name is the name of the row it was opened from, shown in the title.
+	Name string
 	// Project is set when opening the screen changes the project.
 	Project string
 	Scope   map[string]string
@@ -101,9 +103,19 @@ type RowAction struct {
 // View is a screen: a kind of resource, its columns and how to load a page of it.
 type View struct {
 	// Name is what `:name` goes to.
-	Name    string
-	Title   string
-	Columns []Column
+	Name  string
+	Title string
+	// Global is set for a screen that belongs to no project.
+	Global bool
+	// Short is the short name `:` accepts, such as conn.
+	Short string
+	// Parent is the screen a project switch falls back to when this one needs a row of it.
+	Parent string
+	// Use is set when u makes the project under the cursor the open one; that project is marked with *.
+	Use bool
+	// OpenLabel is what Enter opens, as the key menu says it; empty shows Details.
+	OpenLabel string
+	Columns   []Column
 	// Action is the id of the action in action.All that the screen shows.
 	Action string
 	// ID is the field of a row that identifies it; "id" when empty.

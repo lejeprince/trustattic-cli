@@ -47,7 +47,7 @@ func saveAs(t *testing.T, m *Model, dir string, change func(text string) string)
 
 func TestYAMLEdit_OpensTheEditorOnTheScheduleAsYAML(t *testing.T) {
 	m, _, dir := editing(t, existingDoc)
-	require.Contains(t, footer(m), "<e> edit")
+	require.Contains(t, keysOf(m), "<e> Edit")
 
 	typ(m, "e")
 
@@ -70,8 +70,8 @@ func TestYAMLEdit_ShowsTheDifferenceAndSendsTheWholeScheduleOnYes(t *testing.T) 
 
 	saveAs(t, m, dir, func(text string) string { return strings.Replace(text, "name: nightly", "name: nightly-v2", 1) })
 
-	require.Regexp(t, `(?m)^-name: nightly\s*$`, frame(m))
-	require.Regexp(t, `(?m)^\+name: nightly-v2\s*$`, frame(m))
+	require.Regexp(t, `(?m)^│-name: nightly\s*│$`, frame(m))
+	require.Regexp(t, `(?m)^│\+name: nightly-v2\s*│$`, frame(m))
 	require.Contains(t, footer(m), "nightly")
 	require.Empty(t, platform.changes(), "nothing is sent before the answer")
 	require.Empty(t, editorFile(t, dir), "the temporary file is gone")
@@ -265,7 +265,7 @@ func TestYAMLEdit_EveryLineOfALongDiffIsShownWhileTheQuestionIsAsked(t *testing.
 	shown := map[string]bool{}
 	for range 10 {
 		for _, line := range strings.Split(frame(m), "\n") {
-			shown[strings.TrimSpace(line)] = true
+			shown[strings.Trim(line, "│ ")] = true
 		}
 		press(m, tea.KeyPgDown)
 	}

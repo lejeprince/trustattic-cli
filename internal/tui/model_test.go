@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"image/color"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -15,7 +14,6 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -24,7 +22,7 @@ import (
 
 var shopID = uuid.MustParse("11111111-1111-1111-1111-111111111111")
 
-// testAPI serves the header's calls: the own account and the project `shop`.
+// testAPI serves the header's calls: the own account, the projects and the project `shop`.
 func testAPI(t *testing.T) *client.ClientWithResponses {
 	t.Helper()
 	mux := http.NewServeMux()
@@ -37,6 +35,10 @@ func testAPI(t *testing.T) *client.ClientWithResponses {
 				{ProjectId: shopID, Permissions: []string{"project/view", "project/manage"}},
 			},
 		}}})
+	})
+	mux.HandleFunc("GET /project", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprint(w, `{"data":[{"id":"`+shopID.String()+`","slug":"shop","name":"Shop"}],"meta":{"total":1}}`)
 	})
 	mux.HandleFunc("GET /project/{slug}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -144,12 +146,12 @@ func TestInit_LoadsHeaderAndProjects(t *testing.T) {
 	f := newFakeView(3, rowNames)
 	m := start(t, 120, 24, f.View)
 
-	lines := strings.Split(frame(m), "\n")
-	require.Contains(t, lines[0], "jane@example.com")
-	require.Contains(t, lines[0], "project: shop")
-	require.Contains(t, lines[0], "project/view,project/manage")
-	require.NotContains(t, lines[0], "other/perm")
-	require.Contains(t, lines[0], "API ok")
+	info := keysOf(m)
+	require.Contains(t, info, "jane@example.com")
+	require.Contains(t, info, "Project: shop")
+	require.Contains(t, info, "project/view,project/man")
+	require.NotContains(t, info, "other/perm")
+	require.Contains(t, info, "API: ok")
 	require.Contains(t, frame(m), "thing-000")
 	require.Contains(t, frame(m), "thing-002")
 	require.Equal(t, []Query{{Project: "shop", Page: 1, PerPage: 100}}, f.asked())
@@ -160,7 +162,7 @@ func TestHeader_NoCurrentProject(t *testing.T) {
 	send(m, tea.WindowSizeMsg{Width: 120, Height: 24})
 	settle(m, m.Init())
 
-	require.Contains(t, strings.Split(frame(m), "\n")[0], "project: none")
+	require.Contains(t, header(m), "Project: none")
 }
 
 func TestFrames_FitTheScreen(t *testing.T) {
@@ -310,9 +312,10 @@ func TestKeys_Help(t *testing.T) {
 	m := start(t, 120, 40, newFakeView(1, rowNames).View)
 
 	typ(m, "?")
-	for _, word := range []string{"go to a screen", "filter", "details", "YAML", "sort", "back", "quit"} {
+	for _, word := range []string{"go to a screen", "filter", "details", "YAML", "sort", "back", "quit", "1-9", "use the project", "ctrl+r", "ctrl+e", "tab", ":backups shop"} {
 		require.Contains(t, frame(m), word)
 	}
+	require.Equal(t, 1, strings.Count(frame(m), "n, e"), "each key is listed once")
 	press(m, tea.KeyEscape)
 	require.Contains(t, frame(m), "NAME")
 }
@@ -428,7 +431,7 @@ func TestRefresh_FailureKeepsRowsAndSlowsDown(t *testing.T) {
 	require.Contains(t, frame(m), "thing-000")
 	require.Contains(t, frame(m), "refresh failed")
 	require.Contains(t, frame(m), "ago")
-	require.Contains(t, strings.Split(frame(m), "\n")[0], "API failing")
+	require.Contains(t, keysOf(m), "API: failing")
 
 	m.screen.loadedAt = time.Now().Add(-90 * time.Second)
 	require.Contains(t, frame(m), "1m")
@@ -438,26 +441,7 @@ func TestRefresh_FailureKeepsRowsAndSlowsDown(t *testing.T) {
 	send(m, tickMsg{})
 	require.Equal(t, 5*time.Second, m.interval())
 	require.NotContains(t, frame(m), "refresh failed")
-	require.Contains(t, strings.Split(frame(m), "\n")[0], "API ok")
-}
-
-func TestStatus_ColourAndWord(t *testing.T) {
-	statuses := []string{"AVAILABLE", "FAILED", "QUEUED", "DISABLED", "WEIRD_NEW"}
-	f := newFakeView(len(statuses), func(i int) string { return statuses[i] })
-	f.Columns = []Column{{Title: "NAME", Key: "name"}, {Title: "STATUS", Key: "name", Status: true}}
-	m := start(t, 120, 24, f.View)
-
-	raw := m.View().Content
-	for status, colour := range map[string]color.Color{
-		"AVAILABLE": statusGreen,
-		"FAILED":    statusRed,
-		"QUEUED":    statusYellow,
-		"DISABLED":  statusGrey,
-		"WEIRD_NEW": statusGrey,
-	} {
-		require.Contains(t, frame(m), status)
-		require.Contains(t, raw, lipgloss.NewStyle().Foreground(colour).Render(status), status)
-	}
+	require.Contains(t, keysOf(m), "API: ok")
 }
 
 func TestControlCharactersAreRemoved(t *testing.T) {
@@ -515,7 +499,7 @@ func TestHeader_UnknownAccount(t *testing.T) {
 	m := New(api, "shop", newFakeView(1, rowNames).View)
 	send(m, tea.WindowSizeMsg{Width: 120, Height: 24})
 	settle(m, m.Init())
-	require.Contains(t, strings.Split(frame(m), "\n")[0], "unknown account")
+	require.Contains(t, header(m), "unknown account")
 	require.Contains(t, frame(m), "thing-000")
 }
 
@@ -529,7 +513,7 @@ func TestKeys_DetailsWrapLongValues(t *testing.T) {
 
 	typ(m, "d")
 	requireFits(t, m, 80, 24)
-	require.Contains(t, strings.ReplaceAll(frame(m), "\n", ""), long)
+	require.Contains(t, strings.NewReplacer("│", "", "\n", "").Replace(frame(m)), long)
 }
 
 func TestRefresh_KeepsPagesAlignedWhenTheTotalGrows(t *testing.T) {

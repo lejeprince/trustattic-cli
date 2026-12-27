@@ -35,7 +35,7 @@ func enter(m *Model) { press(m, tea.KeyEnter) }
 
 func TestForm_NewKeylessConnectionWaitsForTheRoleThenChecksIt(t *testing.T) {
 	m, platform := connectionsApp(t, forms)
-	require.Contains(t, footer(m), "<n> new")
+	require.Contains(t, keysOf(m), "<n> New")
 
 	typ(m, "n")
 	require.Contains(t, frame(m), "New connection")
@@ -227,7 +227,7 @@ func TestForm_OpensOnAnEmptyList(t *testing.T) {
 
 func TestForm_EditKeepsTheCredentialsUnlessAsked(t *testing.T) {
 	m, platform := connectionsApp(t, forms)
-	require.Contains(t, footer(m), "<e> edit")
+	require.Contains(t, keysOf(m), "<e> Edit")
 
 	typ(m, "e")
 	require.Contains(t, frame(m), "prod-aws", "the name is filled in")
@@ -281,7 +281,7 @@ func TestForm_EscCancelsAndRestoresTheInput(t *testing.T) {
 func TestForm_RefusedInReadOnlyMode(t *testing.T) {
 	t.Setenv("TRUSTATTIC_READONLY", "1")
 	m, platform := connectionsApp(t, forms)
-	require.NotContains(t, footer(m), "<n> new")
+	require.NotContains(t, keysOf(m), "<n> New")
 
 	typ(m, "n")
 
@@ -296,8 +296,8 @@ func TestForm_NeedsThePermission(t *testing.T) {
 		forms(f)
 		f.routes["/account"] = viewOnly
 	})
-	require.NotContains(t, footer(m), "<n> new")
-	require.NotContains(t, footer(m), "<e> edit")
+	require.NotContains(t, keysOf(m), "<n> New")
+	require.NotContains(t, keysOf(m), "<e> Edit")
 
 	typ(m, "n")
 

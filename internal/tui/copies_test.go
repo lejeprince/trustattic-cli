@@ -47,7 +47,7 @@ func TestCopies_FilterOnTheBackupShowsBucketAndStatus(t *testing.T) {
 func TestActions_CopyAsksForTheBucketThenWarnsAndAsks(t *testing.T) {
 	m, platform := startApp(t, "shop")
 	goTo(m, "backups")
-	require.Contains(t, footer(m), "<c> copy")
+	require.Contains(t, keysOf(m), "<c> Copy")
 
 	typ(m, "c")
 	require.Contains(t, footer(m), "Bucket")
@@ -95,7 +95,7 @@ func TestActions_CopyNeedsThePermissionAndIsRefusedInReadOnlyMode(t *testing.T) 
 	viewOnly := list(fmt.Sprintf(`{"account":{"id":%q,"name":"Jane","email":"jane@example.com","type":"USER","status":"ACTIVE"},"permissions_scope":[{"project_id":%q,"permissions":["project/view"]}]}`, meID, shopID))
 	m, platform := startAppWith(t, "shop", withRoute("/account", viewOnly))
 	goTo(m, "backups")
-	require.NotContains(t, footer(m), "<c> copy")
+	require.NotContains(t, keysOf(m), "<c> Copy")
 
 	typ(m, "c")
 
@@ -105,7 +105,7 @@ func TestActions_CopyNeedsThePermissionAndIsRefusedInReadOnlyMode(t *testing.T) 
 	t.Setenv("TRUSTATTIC_READONLY", "1")
 	m, platform = startApp(t, "shop")
 	goTo(m, "backups")
-	require.NotContains(t, footer(m), "<c> copy")
+	require.NotContains(t, keysOf(m), "<c> Copy")
 	typ(m, "c")
 	require.Contains(t, footer(m), "read-only")
 	require.Empty(t, platform.changes())
