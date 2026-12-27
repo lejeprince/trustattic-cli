@@ -34,7 +34,7 @@ func forms(f *fake) {
 func enter(m *Model) { press(m, tea.KeyEnter) }
 
 func TestForm_NewKeylessConnectionWaitsForTheRoleThenChecksIt(t *testing.T) {
-	m, platform := startAppWith(t, "shop", forms)
+	m, platform := connectionsApp(t, forms)
 	require.Contains(t, footer(m), "<n> new")
 
 	typ(m, "n")
@@ -63,7 +63,7 @@ func TestForm_NewKeylessConnectionWaitsForTheRoleThenChecksIt(t *testing.T) {
 }
 
 func TestForm_NewConnectionWithAccessKeys(t *testing.T) {
-	m, platform := startAppWith(t, "shop", forms)
+	m, platform := connectionsApp(t, forms)
 
 	typ(m, "n")
 	answer(m, "prod")
@@ -88,7 +88,7 @@ func TestForm_NewGcpConnectionTakesTheKeyFileAsItIs(t *testing.T) {
 	key := `{"type":"service_account","project_id":"p","private_key":"` + secret + `"}`
 	path := filepath.Join(t.TempDir(), "key.json")
 	require.NoError(t, os.WriteFile(path, []byte(key), 0o600))
-	m, platform := startAppWith(t, "shop", forms)
+	m, platform := connectionsApp(t, forms)
 
 	typ(m, "n")
 	answer(m, "prod-gcp")
@@ -103,7 +103,7 @@ func TestForm_NewGcpConnectionTakesTheKeyFileAsItIs(t *testing.T) {
 }
 
 func TestForm_NewGcpConnectionWithAMissingFileSendsNothing(t *testing.T) {
-	m, platform := startAppWith(t, "shop", forms)
+	m, platform := connectionsApp(t, forms)
 
 	typ(m, "n")
 	answer(m, "prod-gcp")
@@ -115,7 +115,7 @@ func TestForm_NewGcpConnectionWithAMissingFileSendsNothing(t *testing.T) {
 }
 
 func TestForm_NewGcpConnectionWithTheKeyPastedAsThePathDoesNotShowIt(t *testing.T) {
-	m, platform := startAppWith(t, "shop", forms)
+	m, platform := connectionsApp(t, forms)
 
 	typ(m, "n")
 	answer(m, "prod-gcp")
@@ -129,7 +129,7 @@ func TestForm_NewGcpConnectionWithTheKeyPastedAsThePathDoesNotShowIt(t *testing.
 }
 
 func TestForm_NewAzureConnection(t *testing.T) {
-	m, platform := startAppWith(t, "shop", forms)
+	m, platform := connectionsApp(t, forms)
 
 	typ(m, "n")
 	answer(m, "prod-az")
@@ -147,7 +147,7 @@ func TestForm_NewAzureConnection(t *testing.T) {
 }
 
 func TestForm_WithoutKeylessSetupTheKeylessChoiceSaysSo(t *testing.T) {
-	m, platform := startAppWith(t, "shop", func(f *fake) {
+	m, platform := connectionsApp(t, func(f *fake) {
 		forms(f)
 		f.failing["GET /project/shop/connection/keyless"] = 400
 	})
@@ -163,7 +163,7 @@ func TestForm_WithoutKeylessSetupTheKeylessChoiceSaysSo(t *testing.T) {
 }
 
 func TestForm_AKeylessSetupThatFailsIsShown(t *testing.T) {
-	m, _ := startAppWith(t, "shop", func(f *fake) {
+	m, _ := connectionsApp(t, func(f *fake) {
 		forms(f)
 		f.failing["GET /project/shop/connection/keyless"] = 500
 	})
@@ -178,7 +178,7 @@ func TestForm_AKeylessSetupThatFailsIsShown(t *testing.T) {
 }
 
 func TestForm_AMethodOutsideTheChoicesIsRefused(t *testing.T) {
-	m, platform := startAppWith(t, "shop", forms)
+	m, platform := connectionsApp(t, forms)
 
 	typ(m, "n")
 	answer(m, "prod")
@@ -191,7 +191,7 @@ func TestForm_AMethodOutsideTheChoicesIsRefused(t *testing.T) {
 }
 
 func TestForm_AnAnswerOutsideTheChoicesIsRefused(t *testing.T) {
-	m, platform := startAppWith(t, "shop", forms)
+	m, platform := connectionsApp(t, forms)
 
 	typ(m, "n")
 	answer(m, "prod")
@@ -203,7 +203,7 @@ func TestForm_AnAnswerOutsideTheChoicesIsRefused(t *testing.T) {
 }
 
 func TestForm_NameIsRequired(t *testing.T) {
-	m, platform := startAppWith(t, "shop", forms)
+	m, platform := connectionsApp(t, forms)
 
 	typ(m, "n")
 	enter(m)
@@ -214,7 +214,7 @@ func TestForm_NameIsRequired(t *testing.T) {
 }
 
 func TestForm_OpensOnAnEmptyList(t *testing.T) {
-	m, _ := startAppWith(t, "shop", func(f *fake) {
+	m, _ := connectionsApp(t, func(f *fake) {
 		forms(f)
 		f.routes["/project/p/connection"] = list()
 	})
@@ -226,7 +226,7 @@ func TestForm_OpensOnAnEmptyList(t *testing.T) {
 }
 
 func TestForm_EditKeepsTheCredentialsUnlessAsked(t *testing.T) {
-	m, platform := startAppWith(t, "shop", forms)
+	m, platform := connectionsApp(t, forms)
 	require.Contains(t, footer(m), "<e> edit")
 
 	typ(m, "e")
@@ -244,7 +244,7 @@ func TestForm_EditKeepsTheCredentialsUnlessAsked(t *testing.T) {
 }
 
 func TestForm_EditCanChangeTheCredentials(t *testing.T) {
-	m, platform := startAppWith(t, "shop", forms)
+	m, platform := connectionsApp(t, forms)
 
 	typ(m, "e")
 	enter(m)
@@ -262,7 +262,7 @@ func TestForm_EditCanChangeTheCredentials(t *testing.T) {
 }
 
 func TestForm_EscCancelsAndRestoresTheInput(t *testing.T) {
-	m, platform := startAppWith(t, "shop", forms)
+	m, platform := connectionsApp(t, forms)
 
 	typ(m, "n")
 	answer(m, "prod")
@@ -280,7 +280,7 @@ func TestForm_EscCancelsAndRestoresTheInput(t *testing.T) {
 
 func TestForm_RefusedInReadOnlyMode(t *testing.T) {
 	t.Setenv("TRUSTATTIC_READONLY", "1")
-	m, platform := startAppWith(t, "shop", forms)
+	m, platform := connectionsApp(t, forms)
 	require.NotContains(t, footer(m), "<n> new")
 
 	typ(m, "n")
@@ -292,7 +292,7 @@ func TestForm_RefusedInReadOnlyMode(t *testing.T) {
 
 func TestForm_NeedsThePermission(t *testing.T) {
 	viewOnly := list(`{"account":{"id":"` + meID + `","name":"Jane","email":"jane@example.com","type":"USER","status":"ACTIVE","created_at":"2026-12-01T00:00:00Z"},"permissions_scope":[{"project_id":"` + shopID.String() + `","permissions":["project/view"]}]}`)
-	m, platform := startAppWith(t, "shop", func(f *fake) {
+	m, platform := connectionsApp(t, func(f *fake) {
 		forms(f)
 		f.routes["/account"] = viewOnly
 	})
@@ -307,7 +307,7 @@ func TestForm_NeedsThePermission(t *testing.T) {
 }
 
 func TestForm_AFailureShowsTheErrorAndNoSecret(t *testing.T) {
-	m, platform := startAppWith(t, "shop", func(f *fake) {
+	m, platform := connectionsApp(t, func(f *fake) {
 		forms(f)
 		f.failing["POST /project/shop/connection"] = 400
 	})
@@ -325,7 +325,7 @@ func TestForm_AFailureShowsTheErrorAndNoSecret(t *testing.T) {
 }
 
 func TestForm_TheScreenDoesNotRefreshUnderTheForm(t *testing.T) {
-	m, platform := startAppWith(t, "shop", forms)
+	m, platform := connectionsApp(t, forms)
 	typ(m, "n")
 	before := len(platform.requests())
 	m.screen.lastAttempt = time.Time{}
@@ -336,7 +336,7 @@ func TestForm_TheScreenDoesNotRefreshUnderTheForm(t *testing.T) {
 }
 
 func TestForm_FitsASmallScreen(t *testing.T) {
-	m, _ := startAppWith(t, "shop", forms)
+	m, _ := connectionsApp(t, forms)
 	send(m, tea.WindowSizeMsg{Width: 80, Height: 20})
 
 	typ(m, "n")
@@ -349,7 +349,7 @@ func TestForm_FitsASmallScreen(t *testing.T) {
 }
 
 func TestForm_AKeylessCheckThatFailsAfterSavingClosesTheFormAndSaysSo(t *testing.T) {
-	m, platform := startAppWith(t, "shop", func(f *fake) {
+	m, platform := connectionsApp(t, func(f *fake) {
 		forms(f)
 		f.failing["GET /project/shop/connection/"+newID+"/check"] = 500
 	})
@@ -364,4 +364,12 @@ func TestForm_AKeylessCheckThatFailsAfterSavingClosesTheFormAndSaysSo(t *testing
 	require.Contains(t, frame(m), "saved, but the check did not run")
 	enter(m)
 	require.Len(t, platform.changes(), 1, "a second enter does not save the connection again")
+}
+
+// connectionsApp opens the app on the connections screen of the project shop.
+func connectionsApp(t *testing.T, setup func(*fake)) (*Model, *fake) {
+	t.Helper()
+	m, platform := startAppWith(t, "shop", setup)
+	goTo(m, "connections")
+	return m, platform
 }

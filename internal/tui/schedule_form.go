@@ -32,10 +32,7 @@ func scheduleForm(api client.ClientWithResponsesInterface) *Form {
 	return &Form{
 		Noun:   "schedule",
 		Create: action.Get("schedule.create"),
-		Update: action.Get("schedule.update"),
 		Steps:  scheduleSteps,
-		Paused: func(r Row) bool { return r["status"] == string(client.DISABLED) },
-		Resume: "schedule.resume",
 		Check: func(ctx context.Context, project string, answers []string, answered int) string {
 			fields, err := scheduleFields(answers)
 			if err != nil {
@@ -64,7 +61,7 @@ func scheduleForm(api client.ClientWithResponsesInterface) *Form {
 			}
 			return ""
 		},
-		Submit: func(ctx context.Context, project string, r Row, answers []string) (string, error) {
+		Submit: func(ctx context.Context, project string, _ Row, answers []string) (string, error) {
 			fields, err := scheduleFields(answers)
 			if err != nil {
 				return "", err
@@ -73,33 +70,14 @@ func scheduleForm(api client.ClientWithResponsesInterface) *Form {
 			if err != nil {
 				return "", err
 			}
-			if r == nil {
-				_, err = action.CreateSchedule(ctx, api, project, patch)
-				return "", err
-			}
-			id, err := rowID(r)
-			if err != nil {
-				return "", err
-			}
-			_, err = action.UpdateSchedule(ctx, api, project, id, patch)
+			_, err = action.CreateSchedule(ctx, api, project, patch)
 			return "", err
 		},
 	}
 }
 
-// scheduleSteps are the questions of the form, filled in from the schedule when there is one.
-func scheduleSteps(r Row) []Step {
-	var backupTypes []string
-	items, _ := lookup(r, "settings.backup.backup_type").([]any)
-	for _, item := range items {
-		pair, _ := item.(map[string]any)
-		backupTypes = append(backupTypes, text(pair["resource_type"])+"="+text(pair["backup_type"]))
-	}
-	daysEmpty, amountEmpty := "keep them", "no cap"
-	if r != nil {
-		daysEmpty = "leave as it is; schedule update --file with null removes it"
-		amountEmpty = daysEmpty
-	}
+// scheduleSteps are the questions of the form.
+func scheduleSteps(Row) []Step {
 	number := func(answer string) string {
 		if _, err := strconv.Atoi(answer); answer != "" && err != nil {
 			return "A whole number, or nothing"
@@ -108,13 +86,13 @@ func scheduleSteps(r Row) []Step {
 	}
 
 	return []Step{
-		stepName:            {Prompt: "Name (empty: the API names it)", Initial: text(r["name"])},
-		stepConnections:     {Prompt: "Connection ids, separated by commas (empty: any)", Initial: listAt(r, "selector.connection_ids")},
-		stepRegions:         {Prompt: "Regions, such as europe-west (empty: any)", Initial: listAt(r, "selector.regions")},
-		stepProviderRegions: {Prompt: "Provider regions, such as eu-west-1 (empty: any)", Initial: listAt(r, "selector.provider_regions")},
-		stepResourceTypes:   {Prompt: "Resource types (empty: any)", Initial: listAt(r, "selector.resource_types")},
-		stepTags:            {Prompt: "Tags as key or key:value; a resource needs all of them (empty: any)", Initial: listAt(r, "selector.tags")},
-		stepResourceIDs:     {Prompt: "Resource ids, one by one (empty: any)", Initial: listAt(r, "selector.resource_ids")},
+		stepName:            {Prompt: "Name (empty: the API names it)"},
+		stepConnections:     {Prompt: "Connection ids, separated by commas (empty: any)"},
+		stepRegions:         {Prompt: "Regions, such as europe-west (empty: any)"},
+		stepProviderRegions: {Prompt: "Provider regions, such as eu-west-1 (empty: any)"},
+		stepResourceTypes:   {Prompt: "Resource types (empty: any)"},
+		stepTags:            {Prompt: "Tags as key or key:value; a resource needs all of them (empty: any)"},
+		stepResourceIDs:     {Prompt: "Resource ids, one by one (empty: any)"},
 		stepWholeProject: {
 			Prompt: "No resource is chosen, so every resource of the project is backed up, and each one added later. Type yes to confirm",
 			Skip: func(answers []string) bool {
@@ -128,8 +106,7 @@ func scheduleSteps(r Row) []Step {
 			},
 		},
 		stepFrequency: {
-			Prompt:  "Frequency in UTC: hourly, daily, weekly, monthly, or a cron expression",
-			Initial: text(r["cron_expression"]),
+			Prompt: "Frequency in UTC: hourly, daily, weekly, monthly, or a cron expression",
 			Refuse: func(answer string) string {
 				if _, err := action.NextRuns(action.CronOf(answer), time.Now().UTC(), 1); err != nil {
 					return "Not a preset or a cron expression"
@@ -138,10 +115,9 @@ func scheduleSteps(r Row) []Step {
 			},
 		},
 		stepBackupTypes: {
-			Prompt:  "Backup types as resource_type=backup_type, separated by spaces",
-			Initial: strings.Join(backupTypes, " "),
+			Prompt: "Backup types as resource_type=backup_type, separated by spaces",
 			Refuse: func(answer string) string {
-				if answer == "" && r == nil {
+				if answer == "" {
 					return "A schedule needs at least one backup type"
 				}
 				if slices.ContainsFunc(strings.Fields(answer), func(pair string) bool { return !strings.Contains(pair, "=") }) {
@@ -150,17 +126,9 @@ func scheduleSteps(r Row) []Step {
 				return ""
 			},
 		},
-		stepRetentionDays:   {Prompt: "Retention days: delete backups older than this many days (empty: " + daysEmpty + ")", Initial: text(lookup(r, "settings.backup.retention.days")), Refuse: number},
-		stepRetentionAmount: {Prompt: "Retention amount: keep at most this many of the newest backups (empty: " + amountEmpty + ")", Initial: text(lookup(r, "settings.backup.retention.amount")), Refuse: number},
+		stepRetentionDays:   {Prompt: "Retention days: delete backups older than this many days (empty: keep them)", Refuse: number},
+		stepRetentionAmount: {Prompt: "Retention amount: keep at most this many of the newest backups (empty: no cap)", Refuse: number},
 	}
-}
-
-// listAt is a list of the row as it is typed, empty for an empty list.
-func listAt(r Row, key string) string {
-	if items, _ := lookup(r, key).([]any); len(items) == 0 {
-		return ""
-	}
-	return text(lookup(r, key))
 }
 
 // scheduleFields are the fields the answers make; a list that was left empty is cleared.

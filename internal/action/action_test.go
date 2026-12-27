@@ -3,6 +3,7 @@ package action_test
 import (
 	"slices"
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/getkin/kin-openapi/openapi3"
@@ -18,7 +19,7 @@ var skipped = map[string]string{
 	"AccountPutObtain":  "never: the UI server's own sign-in call",
 	"BackupRestoreGet":  "never: restore get reads the restore list, this call also needs the backup id",
 
-	"CommonExternalTypes": "v0.3: provider, region and type lists for the forms",
+	"CommonExternalTypes": "never: the forms take provider kinds, regions and types as text, so nothing reads this list",
 }
 
 func specOperations(t *testing.T) []string {
@@ -71,6 +72,12 @@ func TestEveryOperationIsClaimedOrSkipped(t *testing.T) {
 	require.Empty(t, unhandled, "operations no action claims and no skip entry explains: add an action or a skip entry")
 	require.Empty(t, both, "operations that are both claimed and skipped: remove the skip entry")
 	require.Empty(t, stale, "operations that are not in spec/api.yaml: remove them")
+}
+
+func TestNoSkipWaitsForARelease(t *testing.T) {
+	for id, reason := range skipped {
+		require.True(t, strings.HasPrefix(reason, "never:"), "skip entry %s waits for a release: build its action or skip it for good with a reason", id)
+	}
 }
 
 func TestActionsAreWellFormed(t *testing.T) {

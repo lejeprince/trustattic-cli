@@ -43,6 +43,7 @@ var All = []Action{
 	{ID: "project.list", Operations: []string{"ProjectGet"}},
 	{ID: "project.get", Operations: []string{"ProjectSlugGet"}, Permission: ProjectView},
 	{ID: "member.list", Operations: []string{"ProjectAccountsGet"}, Permission: ProjectView},
+	{ID: "overview.show", Operations: []string{"ConnectionGet", "ScheduleGet", "BackupGet", "NotificationGet"}, Permission: ProjectView},
 	{ID: "connection.list", Operations: []string{"ConnectionGet"}, Permission: ProjectView},
 	{ID: "connection.get", Operations: []string{"ConnectionGet"}, Permission: ProjectView},
 	{ID: "connection.check", Operations: []string{"ConnectionCheck"}, Permission: ConnectionManage},

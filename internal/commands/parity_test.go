@@ -18,6 +18,14 @@ import (
 func TestEveryViewingActionIsACommand(t *testing.T) {
 	root := newRoot()
 	for _, a := range action.All {
+		if a.ID == "overview.show" {
+			// The one action that is a command of the root, not a verb of a group.
+			found, _, err := root.Find([]string{"overview"})
+			require.NoError(t, err)
+			require.Equal(t, "overview", found.Name())
+			require.Equal(t, root, found.Parent())
+			continue
+		}
 		path := strings.Split(a.ID, ".")
 
 		found, _, err := root.Find(path)

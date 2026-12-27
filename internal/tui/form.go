@@ -28,12 +28,10 @@ type Step struct {
 // Form is a step-by-step form of a screen: n opens it empty, e opens it on the row under the cursor.
 type Form struct {
 	// Noun is what the form makes, as the title says it.
-	Noun           string
+	Noun string
+	// Update is empty when the screen edits a row another way (View.Edit).
 	Create, Update action.Action
 	Steps          func(r Row) []Step
-	// Paused tells that the row is not edited until it is resumed, which the action with the id Resume does after a question; nil when a row can always be edited.
-	Paused func(r Row) bool
-	Resume string
 	// Check is the line under the form after step `answered` was answered; it may ask the API. Empty shows nothing.
 	Check func(ctx context.Context, project string, answers []string, answered int) string
 	// Submit sends the answers: a new item when r is nil, else the change of r. A report it returns is shown once the form is closed.
@@ -86,9 +84,6 @@ func (m *Model) onOpenKey(key string) (cmd tea.Cmd, ok bool) {
 		m.message = "read-only mode: nothing can be changed"
 	case !m.permitted(act):
 		m.message = "needs permission " + act.Permission
-	case row != nil && form.Paused != nil && form.Paused(row):
-		resume := slices.IndexFunc(s.view.Actions, func(ra RowAction) bool { return ra.Action.ID == form.Resume })
-		m.pending = &pending{act: s.view.Actions[resume], row: row, edit: true, note: "A paused " + form.Noun + " cannot be edited. Resume it first."}
 	default:
 		return m.openForm(row), true
 	}

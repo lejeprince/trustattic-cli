@@ -83,6 +83,7 @@ func TestActions_ResumeDoesNotAsk(t *testing.T) {
 
 func TestActions_DeleteConnectionAsksForTheName(t *testing.T) {
 	m, platform := startApp(t, "shop")
+	goTo(m, "connections")
 	require.Contains(t, footer(m), "<ctrl+d> delete")
 
 	ctrlD(m)
@@ -103,6 +104,7 @@ func TestActions_DeleteConnectionAsksForTheName(t *testing.T) {
 
 func TestActions_CheckConnectionShowsTheReport(t *testing.T) {
 	m, platform := startApp(t, "shop")
+	goTo(m, "connections")
 	require.Contains(t, footer(m), "<c> check")
 
 	typ(m, "c")

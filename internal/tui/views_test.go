@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/stretchr/testify/require"
@@ -90,6 +91,9 @@ type fake struct {
 	seen    []request
 	routes  map[string]string
 	failing map[string]int
+	// delay holds every change for that long, and peak is the most changes that were in flight together.
+	delay         time.Duration
+	writing, peak int
 }
 
 // changes is the requests that are not reads.
@@ -133,8 +137,24 @@ func fullAPI(t *testing.T) (*client.ClientWithResponses, *fake) {
 		if !ok {
 			body, ok = f.routes[path]
 		}
+		// A route "path?status=X" answers a request that filters by that status.
+		if filtered, found := f.routes[path+"?status="+r.URL.Query().Get("status")]; found {
+			body, ok = filtered, true
+		}
 		status := f.failing[r.Method+" "+r.URL.Path]
+		change := r.Method != http.MethodGet
+		if change {
+			f.writing++
+			f.peak = max(f.peak, f.writing)
+		}
+		delay := f.delay
 		f.mu.Unlock()
+		if change {
+			time.Sleep(delay)
+			f.mu.Lock()
+			f.writing--
+			f.mu.Unlock()
+		}
 		if !ok {
 			http.NotFound(w, r)
 			return
@@ -179,7 +199,7 @@ func TestViews_OneForEveryViewingAction(t *testing.T) {
 		require.NotEmpty(t, v.Columns, v.Name)
 		require.NotEmpty(t, v.Title, v.Name)
 	}
-	require.Equal(t, []string{"projects", "connections", "resources", "schedules", "runs", "backups", "restores", "copies", "notifications", "activity", "members", "accounts", "tokens"}, names)
+	require.Equal(t, []string{"projects", "overview", "connections", "resources", "schedules", "runs", "backups", "restores", "copies", "notifications", "activity", "members", "accounts", "tokens"}, names)
 
 	for _, v := range views {
 		if v.Open == nil {
@@ -211,7 +231,8 @@ func TestViews_OneForEveryViewingAction(t *testing.T) {
 	for _, id := range writing {
 		require.True(t, slices.ContainsFunc(views, func(v View) bool {
 			return slices.ContainsFunc(v.Actions, func(ra RowAction) bool { return ra.Action.ID == id }) ||
-				(v.Form != nil && (v.Form.Create.ID == id || v.Form.Update.ID == id))
+				(v.Form != nil && (v.Form.Create.ID == id || v.Form.Update.ID == id)) ||
+				(v.Edit != nil && v.Edit.Action.ID == id)
 		}), "no screen has a key for %s", id)
 	}
 }

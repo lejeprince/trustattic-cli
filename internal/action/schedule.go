@@ -229,12 +229,9 @@ func CreateSchedule(ctx context.Context, api client.ClientWithResponsesInterface
 
 // UpdateSchedule applies the merge patch to the schedule as the API returns it now, and sends the result back, so fields the CLI does not know stay. A paused schedule is refused.
 func UpdateSchedule(ctx context.Context, api client.ClientWithResponsesInterface, slug string, id uuid.UUID, patch []byte) ([]byte, error) {
-	schedule, err := readSchedule(ctx, api, slug, id)
+	schedule, err := readEditable(ctx, api, slug, id)
 	if err != nil {
 		return nil, err
-	}
-	if string(schedule["status"]) == `"`+string(client.DISABLED)+`"` {
-		return nil, fmt.Errorf("update schedule: %w", ErrSchedulePaused)
 	}
 	current, err := json.Marshal(schedule)
 	if err != nil {

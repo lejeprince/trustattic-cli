@@ -34,11 +34,12 @@ const help = ` :       go to a screen, such as :projects
  d       details of the row
  y       the row as YAML
  s, S    sort by the next column, reverse the order
- Esc     back, or clear the filter
+ Space   select the row; an action then works on all selected rows
+ Esc     back, or clear the selection and the filter
  r, p    run or restore, pause or resume the row
- n, e    new, edit the schedule under the row
  c       check a connection, copy a backup to a bucket
  n, e    new item, edit the row (invite on members, leave on members: i, l)
+ e       on a schedule: edit it as YAML in $EDITOR
  ctrl+d  delete, remove or revoke the row
  ?       this help
  :q      quit (ctrl+c too)`
@@ -124,11 +125,11 @@ func details(r Row, explain map[string]string) string {
 
 func statusColour(status string) lipgloss.Style {
 	switch status {
-	case "AVAILABLE", "STATUS_OK", "ENABLED", "ACTIVE":
+	case "AVAILABLE", "STATUS_OK", "ENABLED", "ACTIVE", "OK", "PROTECTED":
 		return lipgloss.NewStyle().Foreground(statusGreen)
-	case "QUEUED", "IN_PROGRESS", "STATUS_PENDING", "INVITED":
+	case "QUEUED", "IN_PROGRESS", "STATUS_PENDING", "INVITED", "ATTENTION":
 		return lipgloss.NewStyle().Foreground(statusYellow)
-	case "FAILED", "STATUS_FAILED", "STATUS_DEGRADED", "MISSING":
+	case "FAILED", "STATUS_FAILED", "STATUS_DEGRADED", "MISSING", "AT RISK":
 		return lipgloss.NewStyle().Foreground(statusRed)
 	}
 	return lipgloss.NewStyle().Foreground(statusGrey)
@@ -150,9 +151,11 @@ func (m *Model) tableLines(rows []Row, window int) []string {
 		for _, r := range rows {
 			widths[i] = max(widths[i], lipgloss.Width(cell(r, c)))
 		}
-		widths[i] = min(widths[i], 40)
+		if !c.Wide {
+			widths[i] = min(widths[i], 40)
+		}
 	}
-	total := 1 + 2*(len(widths)-1)
+	total := 2 + 2*(len(widths)-1)
 	for _, w := range widths {
 		total += w
 	}
@@ -165,7 +168,7 @@ func (m *Model) tableLines(rows []Row, window int) []string {
 		total--
 	}
 
-	lines := []string{" "}
+	lines := []string{"  "}
 	for i, title := range titles {
 		lines[0] += bold.Render(ansi.Truncate(title, widths[i], "…")) + strings.Repeat(" ", max(0, widths[i]-lipgloss.Width(title))) + "  "
 	}
@@ -173,6 +176,11 @@ func (m *Model) tableLines(rows []Row, window int) []string {
 		line := " "
 		if i == s.cursor {
 			line = bold.Render(">")
+		}
+		if s.selected[m.rowKey(rows[i])] {
+			line += bold.Render("*")
+		} else {
+			line += " "
 		}
 		for j, c := range s.view.Columns {
 			shown := ansi.Truncate(cell(rows[i], c), widths[j], "…")
@@ -240,6 +248,7 @@ func (m *Model) frame() string {
 	}
 	if m.mode == modeText {
 		title = " " + bold.Render(m.textTitle)
+		m.viewport.SetHeight(window)
 		body = strings.Split(m.viewport.View(), "\n")
 	} else {
 		rows := m.visible()
@@ -254,6 +263,9 @@ func (m *Model) frame() string {
 			title += "  " + strconv.Itoa(len(rows))
 			if s.total > len(s.rows) {
 				title += " of " + strconv.Itoa(s.total)
+			}
+			if picked := len(m.selectedRows()); picked > 0 {
+				title += "  " + strconv.Itoa(picked) + " selected"
 			}
 			if len(s.rows) >= maxRows && s.total > maxRows {
 				title += "  showing the first " + strconv.Itoa(maxRows) + " rows"
@@ -271,13 +283,17 @@ func (m *Model) frame() string {
 				keys.WriteString("<" + ra.Key + "> " + ra.Label + "  ")
 			}
 		}
-		if form := s.view.Form; form != nil && !cli.ReadOnly() {
-			if m.permitted(form.Create) {
-				keys.WriteString("<n> new  ")
-			}
-			if m.permitted(form.Update) && s.cursor < len(rows) {
+		if form := s.view.Form; form != nil && !cli.ReadOnly() && m.permitted(form.Create) {
+			keys.WriteString("<n> new  ")
+		}
+		if !cli.ReadOnly() && s.cursor < len(rows) {
+			form, edit := s.view.Form, s.view.Edit
+			if (form != nil && form.Update.ID != "" && m.permitted(form.Update)) || (edit != nil && m.permitted(edit.Action)) {
 				keys.WriteString("<e> edit  ")
 			}
+		}
+		if slices.ContainsFunc(s.view.Actions, func(ra RowAction) bool { return !ra.Create }) {
+			keys.WriteString("<space> select  ")
 		}
 		footer = faint.Render(" " + keys.String() + "<enter> open  <d> details  <y> yaml  </> filter  <:> go to  <s> sort  <?> help")
 

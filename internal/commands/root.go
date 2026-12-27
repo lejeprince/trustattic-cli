@@ -12,6 +12,7 @@ func Register(root *cobra.Command) {
 	root.AddCommand(NewUseCommand())
 	root.AddCommand(NewProjectCommand())
 	root.AddCommand(NewMemberCommand())
+	root.AddCommand(NewOverviewCommand())
 	root.AddCommand(NewConnectionCommand())
 	root.AddCommand(NewResourceCommand())
 	root.AddCommand(NewScheduleCommand())
