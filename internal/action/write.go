@@ -181,6 +181,18 @@ func RestoreBackup(ctx context.Context, api client.ClientWithResponsesInterface,
 	return resp.Body, nil
 }
 
+// CopyBackup copies the backup to the bucket and returns the copy the API made.
+func CopyBackup(ctx context.Context, api client.ClientWithResponsesInterface, slug string, id uuid.UUID, bucket string) ([]byte, error) {
+	resp, err := api.BackupCopyPostWithResponse(ctx, slug, id, &client.BackupCopyPostParams{}, client.BackupCopyPostJSONRequestBody{Bucket: &bucket})
+	if err != nil {
+		return nil, failed("copy backup", err)
+	}
+	if err := cli.CheckStatus(resp.StatusCode(), resp.Body); err != nil {
+		return nil, fmt.Errorf("copy backup: %w", err)
+	}
+	return resp.Body, nil
+}
+
 // RestoreBody is the optional fields of a restore, written as `field=value` with the API's own names: disk fields (name, zone, volume_type, kms_key_id, size_gb, iops, throughput_mibps) or the database field (network_ref), not both.
 func RestoreBody(pairs []string) (client.BackupRestorePutJSONRequestBody, error) {
 	var disk client.BackupDiskRestoreRequest

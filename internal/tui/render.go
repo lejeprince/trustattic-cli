@@ -37,7 +37,7 @@ const help = ` :       go to a screen, such as :projects
  Esc     back, or clear the filter
  r, p    run or restore, pause or resume the row
  n, e    new, edit the schedule under the row
- c       check a connection
+ c       check a connection, copy a backup to a bucket
  n, e    new item, edit the row (invite on members, leave on members: i, l)
  ctrl+d  delete, remove or revoke the row
  ?       this help

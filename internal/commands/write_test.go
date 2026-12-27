@@ -286,6 +286,90 @@ func TestBackupRestore(t *testing.T) {
 	})
 }
 
+func TestBackupCopy(t *testing.T) {
+	path := "/project/acme/backup/" + id1 + "/copy"
+	routes := map[string]answer{"POST " + path: {202, `{"id":"` + id2 + `","backup_id":"` + id1 + `","bucket":"archive","status":"IN_PROGRESS","restorable":false}`}}
+	args := []string{"backup", "copy", id1, "--bucket", "archive", "--project", "acme"}
+
+	t.Run("--yes sends the bucket and shows the copy", func(t *testing.T) {
+		calls := writable(t, routes)
+		out, _, err := run(t, context.Background(), noTerminal(t), append(args, "--yes", "-o", "json")...)
+		require.NoError(t, err)
+		require.Equal(t, []sent{{"POST", path, `{"bucket":"archive"}`}}, changes(*calls))
+		require.Contains(t, out, id2)
+	})
+	t.Run("a person is told the cost and the bucket, and answers yes", func(t *testing.T) {
+		calls := writable(t, routes)
+		_, errOut, err := run(t, context.Background(), strings.NewReader("y\n"), args...)
+		require.NoError(t, err)
+		require.Len(t, changes(*calls), 1)
+		require.Contains(t, errOut, "costs money")
+		require.Contains(t, errOut, "archive")
+	})
+	t.Run("an answer other than yes sends nothing", func(t *testing.T) {
+		calls := writable(t, routes)
+		_, _, err := run(t, context.Background(), strings.NewReader("n\n"), args...)
+		require.Equal(t, 2, cli.ExitCode(err))
+		require.Empty(t, changes(*calls))
+	})
+	t.Run("asks first", func(t *testing.T) {
+		calls := writable(t, routes)
+		_, _, err := run(t, context.Background(), noTerminal(t), args...)
+		require.Equal(t, 2, cli.ExitCode(err))
+		require.Empty(t, changes(*calls))
+	})
+	t.Run("no bucket sends nothing", func(t *testing.T) {
+		calls := writable(t, routes)
+		_, _, err := run(t, context.Background(), noTerminal(t), "backup", "copy", id1, "--project", "acme", "--yes")
+		require.Equal(t, 2, cli.ExitCode(err))
+		require.Empty(t, *calls)
+	})
+	t.Run("an id that is not a UUID sends nothing", func(t *testing.T) {
+		calls := writable(t, routes)
+		_, _, err := run(t, context.Background(), noTerminal(t), "backup", "copy", "x", "--bucket", "archive", "--project", "acme", "--yes")
+		require.Equal(t, 2, cli.ExitCode(err))
+		require.Empty(t, *calls)
+	})
+	t.Run("the API refusing shows its answer", func(t *testing.T) {
+		writable(t, map[string]answer{"POST " + path: {400, `{"error":"bucket is not reachable"}`}})
+		_, _, err := run(t, context.Background(), noTerminal(t), append(args, "--yes")...)
+		require.Error(t, err)
+		require.Equal(t, 1, cli.ExitCode(err))
+		require.Contains(t, err.Error(), "bucket is not reachable")
+	})
+}
+
+func TestCopyList(t *testing.T) {
+	path := "/project/acme/backup/" + id1 + "/copy"
+	calls := writable(t, map[string]answer{"GET " + path: {200, envelope(
+		`{"id":"`+id2+`","backup_id":"`+id1+`","bucket":"archive","status":"AVAILABLE","restorable":false}`,
+		`{"id":"`+id3+`","backup_id":"`+id1+`","bucket":"other","status":"FAILED","restorable":false}`,
+	)}})
+
+	out, err := execute(t, "copy", "list", id1, "--project", "acme", "-o", "json")
+
+	require.NoError(t, err)
+	require.Contains(t, out, "archive")
+	require.Contains(t, out, "FAILED")
+	require.Len(t, *calls, 1)
+	require.Equal(t, path, (*calls)[0].Path)
+
+	_, err = execute(t, "copy", "list", "--project", "acme")
+	require.Equal(t, 2, cli.ExitCode(err), "a backup id is needed")
+}
+
+func TestNotificationList(t *testing.T) {
+	calls := writable(t, map[string]answer{"GET /project/acme/notification": {200, envelope(
+		`{"id":"` + id1 + `","kind":"backup_failed","severity":"error","subject_type":"resource","subject_id":"` + id2 + `","message":"backup failed"}`,
+	)}})
+
+	out, err := execute(t, "notification", "list", "--project", "acme", "-o", "json")
+
+	require.NoError(t, err)
+	require.Contains(t, out, "backup_failed")
+	require.Len(t, *calls, 1)
+}
+
 func TestWrites_ReadOnlyStopsEveryChangeBeforeAnyRequest(t *testing.T) {
 	for name, args := range map[string][]string{
 		"connection delete": {"connection", "delete", id1, "--yes"},
@@ -294,6 +378,7 @@ func TestWrites_ReadOnlyStopsEveryChangeBeforeAnyRequest(t *testing.T) {
 		"schedule resume":   {"schedule", "resume", id1},
 		"schedule delete":   {"schedule", "delete", id1, "--yes"},
 		"backup restore":    {"backup", "restore", id1, "--yes"},
+		"backup copy":       {"backup", "copy", id1, "--bucket", "archive", "--yes"},
 		"project create":    {"project", "create", "Shop"},
 		"project update":    {"project", "update", "acme", "--name", "Shop"},
 		"member invite":     {"member", "invite", "max@example.com", "--permission", "project/view"},

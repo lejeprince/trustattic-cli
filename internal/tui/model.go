@@ -409,7 +409,10 @@ func (m *Model) onKey(msg tea.KeyPressMsg) tea.Cmd {
 			break
 		}
 		if key == "enter" && s.view.Open != nil {
-			return m.open(rows[s.cursor])
+			// An empty screen is a row with nothing to open: the details follow.
+			if target := s.view.Open(rows[s.cursor]); target.Screen != "" {
+				return m.open(target)
+			}
 		}
 		var explain map[string]string
 		if s.view.Explain != nil {
@@ -582,7 +585,7 @@ func (m *Model) onPendingKey(msg tea.KeyPressMsg) tea.Cmd {
 	if p.stage == stageAsk {
 		switch strings.ToLower(key) {
 		case "y":
-			return m.run(p)
+			return m.run(p, p.answers...)
 		case "a":
 			if p.act.Advanced {
 				p.stage = stageFields
@@ -610,6 +613,11 @@ func (m *Model) onPendingKey(msg tea.KeyPressMsg) tea.Cmd {
 		p.answers = append(p.answers, typed)
 		if len(p.answers) < len(p.act.Form) {
 			return m.askField(p)
+		}
+		if p.act.Action.Confirm == action.ConfirmYes {
+			p.stage = stageAsk
+			m.input.Blur()
+			return nil
 		}
 		return m.run(p, p.answers...)
 	}
@@ -665,6 +673,9 @@ func (m *Model) pendingText() string {
 	subject := cmp.Or(rowName(p.row), text(p.row["id"]))
 	if subject != "" {
 		subject = fmt.Sprintf(" %q", subject)
+	}
+	if len(p.answers) > 0 {
+		subject += " (" + strings.Join(p.answers, ", ") + ")"
 	}
 	out := fmt.Sprintf("%s %s %s%s? %s", p.note, label, p.act.Noun, subject, p.act.Action.Warning)
 	if p.stage != stageAsk {
@@ -732,9 +743,8 @@ func (m *Model) goTo(name string) tea.Cmd {
 	return m.fetch(false)
 }
 
-// open goes down to what Enter opens on the row, and keeps the screen it left to go back to.
-func (m *Model) open(r Row) tea.Cmd {
-	target := m.screen.view.Open(r)
+// open goes down to the target Enter opens on the row, and keeps the screen it left to go back to.
+func (m *Model) open(target Target) tea.Cmd {
 	m.back = append(m.back, entry{m.screen, m.project})
 	var project tea.Cmd
 	if target.Project != "" {

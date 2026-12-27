@@ -12,9 +12,9 @@ import (
 	"github.com/trustattic/trustattic-cli/internal/client"
 )
 
-// NewBackupCommand builds `trustattic backup`: list, get and restore.
+// NewBackupCommand builds `trustattic backup`: list, get, restore and copy.
 func NewBackupCommand() *cobra.Command {
-	var project, status string
+	var project, status, bucket string
 	var backupTypes, advanced []string
 	var yes bool
 	var scheduleIDs, resourceIDs, connectionIDs, runIDs uuidList
@@ -111,7 +111,64 @@ func NewBackupCommand() *cobra.Command {
 	restore.Flags().BoolVar(&yes, "yes", false, "restore without asking")
 	restore.Flags().StringArrayVar(&advanced, "advanced", nil, "optional restore field as name=value, with the API's names: name, zone, volume_type, kms_key_id, size_gb, iops, throughput_mibps (disk) or network_ref (database); repeatable")
 	backup.AddCommand(restore)
+
+	copyBackup := &cobra.Command{
+		Use:     "copy <id>",
+		Short:   "Copy a backup to a bucket; it writes data in your cloud account and costs money",
+		Args:    cli.Args(cobra.ExactArgs(1)),
+		PreRunE: refuseInReadOnly,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			id, err := uuid.Parse(args[0])
+			if err != nil {
+				return fmt.Errorf("%w: backup id: %w", cli.ErrUsage, err)
+			}
+			if bucket == "" {
+				return fmt.Errorf("%w: --bucket is needed: the bucket that receives the copy", cli.ErrUsage)
+			}
+			api, slug, err := scoped(project)
+			if err != nil {
+				return err
+			}
+
+			if err := confirm(cmd, action.Get("backup.copy"), yes, "Copy backup "+args[0]+" to bucket "+bucket+"?", ""); err != nil {
+				return err
+			}
+			copied, err := action.CopyBackup(cmd.Context(), api, slug, id, bucket)
+			if err != nil {
+				return err
+			}
+			return show(cmd, copied)
+		},
+	}
+	copyBackup.Flags().StringVar(&bucket, "bucket", "", "bucket that receives the copy")
+	copyBackup.Flags().BoolVar(&yes, "yes", false, "copy without asking")
+	backup.AddCommand(copyBackup)
 	return backup
+}
+
+// NewCopyCommand builds `trustattic copy`: list.
+func NewCopyCommand() *cobra.Command {
+	var project string
+	copies := group("copy", "Copies of backups")
+	copies.PersistentFlags().StringVar(&project, "project", "", projectUsage)
+
+	copies.AddCommand(&cobra.Command{
+		Use:   "list <backup-id>",
+		Short: "List the copies of a backup, newest first",
+		Args:  cli.Args(cobra.ExactArgs(1)),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			id, err := uuid.Parse(args[0])
+			if err != nil {
+				return fmt.Errorf("%w: backup id: %w", cli.ErrUsage, err)
+			}
+			api, slug, err := scoped(project)
+			if err != nil {
+				return err
+			}
+			return showAll(cmd, action.CopyFetch(api, slug, id))
+		},
+	})
+	return copies
 }
 
 // NewRestoreCommand builds `trustattic restore`: list and get.

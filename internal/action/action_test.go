@@ -19,10 +19,6 @@ var skipped = map[string]string{
 	"BackupRestoreGet":  "never: restore get reads the restore list, this call also needs the backup id",
 
 	"CommonExternalTypes": "v0.3: provider, region and type lists for the forms",
-
-	"BackupCopyGet":   "v1.0: list the copies of a backup",
-	"BackupCopyPost":  "v1.0: copy a backup",
-	"NotificationGet": "v1.0: list notifications",
 }
 
 func specOperations(t *testing.T) []string {

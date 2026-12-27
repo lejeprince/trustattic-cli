@@ -17,6 +17,8 @@ func Register(root *cobra.Command) {
 	root.AddCommand(NewScheduleCommand())
 	root.AddCommand(NewBackupCommand())
 	root.AddCommand(NewRestoreCommand())
+	root.AddCommand(NewCopyCommand())
+	root.AddCommand(NewNotificationCommand())
 	root.AddCommand(NewActivityCommand())
 	root.AddCommand(NewAccountCommand())
 	root.AddCommand(NewTokenCommand())
