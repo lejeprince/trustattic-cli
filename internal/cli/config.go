@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -106,7 +107,7 @@ func SaveConfig(cfg Config) error {
 
 var updateMu sync.Mutex
 
-// UpdateConfig loads the config file, applies change and saves it under a lock; a failed load saves nothing.
+// UpdateConfig loads the config file, applies change and saves it under a lock; a failed load saves nothing, and so does a change that alters nothing.
 func UpdateConfig(change func(*Config)) error {
 	updateMu.Lock()
 	defer updateMu.Unlock()
@@ -114,7 +115,18 @@ func UpdateConfig(change func(*Config)) error {
 	if err != nil {
 		return err
 	}
+	before, err := yaml.Marshal(cfg)
+	if err != nil {
+		return fmt.Errorf("encode config: %w", err)
+	}
 	change(&cfg)
+	after, err := yaml.Marshal(cfg)
+	if err != nil {
+		return fmt.Errorf("encode config: %w", err)
+	}
+	if bytes.Equal(before, after) {
+		return nil
+	}
 	return SaveConfig(cfg)
 }
 

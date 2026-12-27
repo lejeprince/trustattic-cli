@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"sync"
 	"testing"
 
@@ -145,9 +146,13 @@ func TestNumbers_AFailedHeaderLoadKeepsTheProjects(t *testing.T) {
 	m, _ := startApp(t, "shop")
 	require.NotEmpty(t, m.projects)
 
+	numbers := slices.Clone(m.numbers)
+	require.NotEmpty(t, numbers)
+
 	send(m, headerMsg{project: "shop", account: "unknown account"})
 
 	require.NotEmpty(t, m.projects)
+	require.Equal(t, numbers, m.numbers)
 }
 
 func TestNumbers_AProjectThatIsGoneLosesItsNumber(t *testing.T) {

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"github.com/trustattic/trustattic-cli/internal/cli"
@@ -177,4 +178,37 @@ func TestUpdateConfig_BrokenFileSavesNothing(t *testing.T) {
 	data, readErr := os.ReadFile(path)
 	require.NoError(t, readErr)
 	require.Equal(t, "token: [broken", string(data))
+}
+
+func TestUpdateConfig_UnchangedLeavesTheFileUntouched(t *testing.T) {
+	dir := isolate(t)
+	path := filepath.Join(dir, "trustattic", "config.yaml")
+	require.NoError(t, cli.SaveConfig(cli.Config{Token: "secret", NumberedProjects: map[string][]string{"acct": {"shop"}}}))
+	old := time.Now().Add(-time.Hour)
+	require.NoError(t, os.Chtimes(path, old, old))
+
+	require.NoError(t, cli.UpdateConfig(func(c *cli.Config) {}))
+
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	require.True(t, info.ModTime().Before(time.Now().Add(-30*time.Minute)))
+}
+
+func TestUpdateConfig_UnchangedCreatesNoFile(t *testing.T) {
+	dir := isolate(t)
+
+	require.NoError(t, cli.UpdateConfig(func(c *cli.Config) {}))
+
+	require.NoFileExists(t, filepath.Join(dir, "trustattic", "config.yaml"))
+}
+
+func TestUpdateConfig_ChangeInsideTheMapIsSaved(t *testing.T) {
+	isolate(t)
+	require.NoError(t, cli.SaveConfig(cli.Config{NumberedProjects: map[string][]string{"acct": {"shop", ""}}}))
+
+	require.NoError(t, cli.UpdateConfig(func(c *cli.Config) { c.NumberedProjects["acct"][1] = "acme" }))
+
+	cfg, err := cli.LoadConfig()
+	require.NoError(t, err)
+	require.Equal(t, []string{"shop", "acme"}, cfg.NumberedProjects["acct"])
 }

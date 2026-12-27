@@ -342,7 +342,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case headerMsg:
 		if msg.project == m.project {
 			m.account, m.permissions, m.granted, m.service = msg.account, msg.permissions, msg.granted, msg.service
-			m.numbers = msg.numbers
+			if msg.numbers != nil {
+				m.numbers = msg.numbers
+			}
 			if msg.projects != nil {
 				m.projects = msg.projects
 			}
