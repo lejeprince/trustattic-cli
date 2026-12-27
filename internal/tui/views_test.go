@@ -440,7 +440,7 @@ func TestTable_ReadableCells(t *testing.T) {
 		"plain id stays":             {"backups", `{"provider_resource_id":"i-0abc"}`, " i-0abc", "unknown"},
 		"backup of unknown resource": {"backups", `{"provider_resource_id":""}`, " unknown", "null"},
 		"restore by its name":        {"restores", `{"provider_resource_id":"` + arn + `"}`, " orders-db", "arn:"},
-		"time without microseconds":  {"backups", `{"created_at":"2026-12-10T19:29:15.55108Z"}`, " 2026-12-10T19:29:15Z", ".55108"},
+		"time without microseconds":  {"backups", `{"created_at":"2026-12-10T19:29:15.55108Z"}`, " 2026-12-10 21:29", ".55108"},
 		"time that is not there":     {"tokens", `{"name":"ci","revoked_at":null}`, "ci", "0001-01-01"},
 		"text that is no time or id": {"resources", `{"name":"team/a:b"}`, "team/a:b", "unknown"},
 	} {

@@ -3,6 +3,7 @@ package tui
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -42,10 +43,16 @@ const (
 type tickMsg struct{}
 
 type headerMsg struct {
+	// project is the project the answer is about; an answer for another one is late.
+	project     string
 	account     string
 	permissions string
 	granted     []string
 	service     bool
+	projects    []project
+	numbers     []string
+	// err is why the project numbers could not be read or saved.
+	err error
 }
 
 // stage is what a pending action waits for.
@@ -83,10 +90,11 @@ type pending struct {
 
 // actionMsg is the end of an action: its report, or the error.
 type actionMsg struct {
-	act    RowAction
-	row    Row
-	report string
-	err    error
+	project string
+	act     RowAction
+	row     Row
+	report  string
+	err     error
 }
 
 type savedMsg struct{ err error }
@@ -117,6 +125,8 @@ type screen struct {
 	filters     map[string]string
 	// scope is the API filters the screen was opened with; Esc does not clear them.
 	scope map[string]string
+	// from is the name of the row the screen was opened from.
+	from string
 	// sortCol is the column sorted by, -1 for the API's own order.
 	sortCol int
 	desc    bool
@@ -137,6 +147,8 @@ type Model struct {
 	views   []View
 
 	account     string
+	projects    []project
+	numbers     []string
 	permissions string
 	// granted is the permissions of the person in the project; an action that needs another is not offered.
 	granted []string
@@ -167,6 +179,9 @@ type Model struct {
 	message    string
 
 	width, height int
+	// compact is set when Ctrl-E asked for the one-line header.
+	compact bool
+	version string
 }
 
 // New builds the app; the first view is where it starts, project is the slug of the current project or empty.
@@ -202,18 +217,50 @@ func (m *Model) interval() time.Duration {
 }
 
 func (m *Model) loadHeader() tea.Cmd {
-	api, project := m.api, m.project
+	api, slug := m.api, m.project
 	return func() tea.Msg {
 		ctx := context.Background()
 		person, err := action.OwnAccount(ctx, api)
 		if err != nil {
-			return headerMsg{account: "unknown account", permissions: "unknown"}
+			return headerMsg{project: slug, account: "unknown account", permissions: "unknown"}
 		}
-		msg := headerMsg{account: cmp.Or(person.Account.Email, person.Account.Name), service: person.Account.Type == "SERVICE_ACCOUNT"}
-		if project == "" {
+		msg := headerMsg{project: slug, account: cmp.Or(person.Account.Email, person.Account.Name), service: person.Account.Type == "SERVICE_ACCOUNT"}
+
+		// The numbers of the projects: the saved ones, kept in step with the projects the account sees, read and written under one lock.
+		accountID := person.Account.Id.String()
+		var list struct {
+			Data []project `json:"data"`
+		}
+		body, listErr := action.ListAll(ctx, action.ProjectFetch(api))
+		if listErr == nil {
+			listErr = json.Unmarshal(body, &list)
+		}
+		err = cli.UpdateConfig(func(c *cli.Config) {
+			msg.numbers = c.NumberedProjects[accountID]
+			if listErr != nil {
+				return
+			}
+			msg.numbers = keepNumbers(msg.numbers, list.Data)
+			if slices.ContainsFunc(list.Data, func(p project) bool { return p.Slug == slug }) {
+				msg.numbers = giveNumber(msg.numbers, slug)
+			}
+			if c.NumberedProjects == nil {
+				c.NumberedProjects = map[string][]string{}
+			}
+			c.NumberedProjects[accountID] = msg.numbers
+		})
+		switch {
+		case err != nil:
+			msg.err = fmt.Errorf("project numbers not kept: %w", err)
+		case listErr != nil:
+			msg.err = fmt.Errorf("projects not read: %w", listErr)
+		default:
+			msg.projects = list.Data
+		}
+		if slug == "" {
 			return msg
 		}
-		resp, err := api.ProjectSlugGetWithResponse(ctx, project, &client.ProjectSlugGetParams{})
+		resp, err := api.ProjectSlugGetWithResponse(ctx, slug, &client.ProjectSlugGetParams{})
 		if err != nil || resp.JSON200 == nil {
 			msg.permissions = "unknown"
 			return msg
@@ -283,16 +330,26 @@ func (m *Model) visible() []Row {
 	})
 }
 
+// rowsShown is how many rows the table has room for: its lines less the column titles.
+func (m *Model) rowsShown() int { return max(1, m.layout().body-1) }
+
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
-		m.viewport.SetWidth(msg.Width)
-		m.viewport.SetHeight(max(1, msg.Height-3))
-		m.input.SetWidth(max(1, msg.Width-3))
+		m.input.SetWidth(max(1, msg.Width-8))
 	case headerMsg:
-		m.account, m.permissions, m.granted, m.service = msg.account, msg.permissions, msg.granted, msg.service
+		if msg.project == m.project {
+			m.account, m.permissions, m.granted, m.service = msg.account, msg.permissions, msg.granted, msg.service
+			m.numbers = msg.numbers
+			if msg.projects != nil {
+				m.projects = msg.projects
+			}
+			if msg.err != nil {
+				m.message = clean(msg.err.Error())
+			}
+		}
 	case tickMsg:
 		cmd = tick()
 		if !m.screen.fetching && m.promptKind == 0 && m.pending == nil && m.form == nil && time.Since(m.screen.lastAttempt) >= m.interval() {
@@ -328,7 +385,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// Keep the cursor on a row and the rows around it on screen.
 	s := &m.screen
 	s.cursor = max(0, min(s.cursor, len(m.visible())-1))
-	window := max(1, m.height-4)
+	m.viewport.SetWidth(max(1, m.width-2))
+	m.viewport.SetHeight(max(1, m.layout().body-len(m.textDialog())))
+	window := m.rowsShown()
 	s.offset = min(s.offset, s.cursor)
 	if s.cursor >= s.offset+window {
 		s.offset = s.cursor - window + 1
@@ -382,6 +441,24 @@ func (m *Model) onKey(msg tea.KeyPressMsg) tea.Cmd {
 	if m.promptKind != 0 {
 		return m.onPromptKey(msg)
 	}
+	if key == "ctrl+e" {
+		m.compact = !m.compact
+		return nil
+	}
+	if len(key) == 1 && key[0] >= '1' && key[0] <= '9' && m.copy == "" {
+		n := int(key[0] - '0')
+		if n > len(m.numbers) || m.numbers[n-1] == "" || m.numbers[n-1] == m.project {
+			return nil
+		}
+		// Stay on the same kind of screen: its parent when it needs a row of one, the connections when it belongs to no project.
+		name := s.view.Name
+		if s.view.Global {
+			name = "connections"
+		} else if s.view.Parent != "" {
+			name = s.view.Parent
+		}
+		return m.switchTo(m.numbers[n-1], name)
+	}
 	if m.mode == modeText {
 		switch {
 		case key == "esc":
@@ -407,10 +484,7 @@ func (m *Model) onKey(msg tea.KeyPressMsg) tea.Cmd {
 	}
 	switch key {
 	case ":", "/":
-		m.promptKind = rune(key[0])
-		m.input.Prompt = key
-		m.input.SetValue("")
-		return m.input.Focus()
+		return m.openPrompt(rune(key[0]))
 	case "esc":
 		switch {
 		case len(s.selected) > 0:
@@ -430,6 +504,7 @@ func (m *Model) onKey(msg tea.KeyPressMsg) tea.Cmd {
 		if key == "enter" && s.view.Open != nil {
 			// An empty screen is a row with nothing to open: the details follow.
 			if target := s.view.Open(rows[s.cursor]); target.Screen != "" {
+				target.Name = cmp.Or(rowName(rows[s.cursor]), text(rows[s.cursor]["run_id"]), text(rows[s.cursor]["id"]))
 				return m.open(target)
 			}
 		}
@@ -452,6 +527,15 @@ func (m *Model) onKey(msg tea.KeyPressMsg) tea.Cmd {
 			s.cursor++
 			return m.loadMoreNearTheEnd()
 		}
+	case "u":
+		if s.view.Use && s.cursor < len(rows) {
+			return m.switchProject(text(rows[s.cursor]["slug"]))
+		}
+	case "ctrl+r":
+		if s.fetching {
+			return m.loadHeader()
+		}
+		return tea.Batch(m.loadHeader(), m.fetch(false))
 	case "y":
 		if s.cursor < len(rows) {
 			out, err := yaml.Marshal(rows[s.cursor])
@@ -483,9 +567,9 @@ func (m *Model) onKey(msg tea.KeyPressMsg) tea.Cmd {
 		s.cursor++
 		return m.loadMoreNearTheEnd()
 	case "pgup":
-		s.cursor -= max(1, m.height-4)
+		s.cursor -= m.rowsShown()
 	case "pgdown":
-		s.cursor += max(1, m.height-4)
+		s.cursor += m.rowsShown()
 		return m.loadMoreNearTheEnd()
 	case "home", "g":
 		s.cursor = 0
@@ -604,7 +688,7 @@ func (m *Model) run(p *pending, fields ...string) tea.Cmd {
 	project := m.project
 	return func() tea.Msg {
 		report, err := p.act.Run(context.Background(), project, p.row, fields)
-		return actionMsg{act: p.act, row: p.row, report: report, err: err}
+		return actionMsg{project: project, act: p.act, row: p.row, report: report, err: err}
 	}
 }
 
@@ -679,6 +763,13 @@ func (m *Model) onPendingKey(msg tea.KeyPressMsg) tea.Cmd {
 func (m *Model) onAction(msg actionMsg) tea.Cmd {
 	// The next refresh shows what the action changed.
 	m.screen.lastAttempt = time.Time{}
+	if msg.project != m.project && !msg.act.Copy {
+		m.message = fmt.Sprintf("In project %s: done: %s %s", clean(msg.project), msg.act.Label, msg.act.Noun)
+		if msg.err != nil {
+			m.message = fmt.Sprintf("In project %s: %s", clean(msg.project), clean(msg.err.Error()))
+		}
+		return nil
+	}
 	if errors.Is(msg.err, action.ErrScheduleHasRun) {
 		for _, ra := range m.screen.view.Actions {
 			if msg.act.Instead != "" && ra.Action.ID == msg.act.Instead && ra.why(msg.row) == "" {
@@ -747,47 +838,6 @@ func (m *Model) loadMoreNearTheEnd() tea.Cmd {
 	return m.fetch(true)
 }
 
-func (m *Model) onPromptKey(msg tea.KeyPressMsg) tea.Cmd {
-	switch msg.String() {
-	case "esc":
-		m.promptKind = 0
-		return nil
-	case "enter":
-		kind, value := m.promptKind, strings.TrimSpace(m.input.Value())
-		m.promptKind = 0
-		m.input.Blur()
-		if kind == ':' {
-			return m.goTo(value)
-		}
-		return m.filter(value)
-	}
-	var cmd tea.Cmd
-	m.input, cmd = m.input.Update(msg)
-	return cmd
-}
-
-func (m *Model) goTo(name string) tea.Cmd {
-	if name == "q" || name == "quit" {
-		return tea.Quit
-	}
-	i := slices.IndexFunc(m.views, func(v View) bool { return v.Name == name })
-	if i < 0 {
-		known := make([]string, len(m.views))
-		for i, v := range m.views {
-			known[i] = v.Name
-		}
-		m.message = fmt.Sprintf("unknown screen %q; screens: %s", name, strings.Join(known, ", "))
-		return nil
-	}
-	if m.views[i].Name == m.screen.view.Name && len(m.screen.scope) == 0 {
-		return nil
-	}
-	m.back = nil
-	m.screen = screen{view: m.views[i], sortCol: -1}
-	m.gen++
-	return m.fetch(false)
-}
-
 // open goes down to the target Enter opens on the row, and keeps the screen it left to go back to.
 func (m *Model) open(target Target) tea.Cmd {
 	m.back = append(m.back, entry{m.screen, m.project})
@@ -795,7 +845,7 @@ func (m *Model) open(target Target) tea.Cmd {
 	if target.Project != "" {
 		project = m.switchProject(target.Project)
 	}
-	m.screen = screen{view: m.views[slices.IndexFunc(m.views, func(v View) bool { return v.Name == target.Screen })], sortCol: -1, scope: target.Scope}
+	m.screen = screen{view: m.views[slices.IndexFunc(m.views, func(v View) bool { return v.Name == target.Screen })], sortCol: -1, scope: target.Scope, from: target.Name}
 	m.gen++
 	return tea.Batch(project, m.fetch(false))
 }
@@ -813,56 +863,24 @@ func (m *Model) goBack() tea.Cmd {
 	return tea.Batch(project, m.fetch(false))
 }
 
+// switchTo opens the screen in the project with no way back, no scope and no filters.
+func (m *Model) switchTo(slug, screenName string) tea.Cmd {
+	m.back, m.mode, m.copy = nil, modeList, ""
+	m.screen = screen{view: m.views[slices.IndexFunc(m.views, func(v View) bool { return v.Name == screenName })], sortCol: -1}
+	m.gen++
+	switched := m.switchProject(slug)
+	return tea.Batch(switched, m.fetch(false))
+}
+
 // switchProject makes the project current and reloads the header. A project is remembered, so the next start opens on it.
 func (m *Model) switchProject(slug string) tea.Cmd {
-	m.project = slug
+	m.project, m.granted, m.permissions = slug, nil, "…"
 	if slug == "" {
 		return m.loadHeader()
 	}
 	return tea.Batch(m.loadHeader(), func() tea.Msg {
-		cfg, err := cli.LoadConfig()
-		if err == nil {
-			cfg.CurrentProject = slug
-			err = cli.SaveConfig(cfg)
-		}
-		return savedMsg{err}
+		return savedMsg{cli.UpdateConfig(func(c *cli.Config) { c.CurrentProject = slug })}
 	})
-}
-
-// filter applies what `/` was given: text for the loaded rows, key=value for the API, nothing to clear both.
-func (m *Model) filter(value string) tea.Cmd {
-	s := &m.screen
-	key, val, isAPI := strings.Cut(value, "=")
-	if !isAPI {
-		hadAPI := len(s.filters) > 0
-		s.text = value
-		if value == "" {
-			s.filters = nil
-		}
-		if value == "" && hadAPI {
-			return m.reload()
-		}
-		return nil
-	}
-
-	key, val = strings.TrimSpace(key), strings.TrimSpace(val)
-	if !slices.Contains(s.view.Filters, key) {
-		if len(s.view.Filters) == 0 {
-			m.message = fmt.Sprintf("unknown filter %q: this screen has no API filters", key)
-		} else {
-			m.message = fmt.Sprintf("unknown filter %q; filters: %s", key, strings.Join(s.view.Filters, ", "))
-		}
-		return nil
-	}
-	if s.filters == nil {
-		s.filters = map[string]string{}
-	}
-	if val == "" {
-		delete(s.filters, key)
-	} else {
-		s.filters[key] = val
-	}
-	return m.reload()
 }
 
 func (m *Model) View() tea.View {

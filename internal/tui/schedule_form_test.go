@@ -43,7 +43,7 @@ func schedulesScreen(t *testing.T, setup func(*fake)) (*Model, *fake) {
 
 func TestScheduleForm_CreateWalksThroughTheFieldsAndPosts(t *testing.T) {
 	m, platform := schedulesScreen(t, withRoute("/project/p/resource", `{"data":[],"meta":{"total":42}}`))
-	require.Contains(t, footer(m), "<n> new")
+	require.Contains(t, keysOf(m), "<n> New")
 
 	typ(m, "n")
 	require.Contains(t, frame(m), "New schedule")
@@ -193,7 +193,7 @@ func TestScheduleForm_ReadOnlyAndPermission(t *testing.T) {
 	})
 	t.Run("without schedule/manage the keys are not offered", func(t *testing.T) {
 		m, _ := schedulesScreen(t, withRoute("/account", list(strings.Replace(accountRow(meID, "Jane", "jane@example.com"), `,"schedule/manage"`, "", 1))))
-		require.NotContains(t, footer(m), "<n> new")
+		require.NotContains(t, keysOf(m), "<n> New")
 		typ(m, "n")
 		require.Contains(t, footer(m), "schedule/manage")
 	})

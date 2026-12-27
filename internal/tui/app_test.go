@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -23,15 +25,50 @@ func startAppWith(t *testing.T, project string, setup func(*fake)) (*Model, *fak
 	t.Setenv("XDG_CONFIG_HOME", home)
 	api, platform := fullAPI(t)
 	setup(platform)
-	m := NewApp(api, project)
+	m := NewApp(api, project, "test")
 	send(m, tea.WindowSizeMsg{Width: 160, Height: 30})
 	settle(m, m.Init())
 	return m, platform
 }
 
-func title(m *Model) string { return strings.Split(frame(m), "\n")[1] }
+// frameLines is the frame split by line.
+func frameLines(m *Model) []string { return strings.Split(frame(m), "\n") }
 
-func header(m *Model) string { return strings.Split(frame(m), "\n")[0] }
+// titleIndex is the line of the table's top border.
+func titleIndex(m *Model) int {
+	return slices.IndexFunc(frameLines(m), func(l string) bool { return strings.HasPrefix(l, "┌") })
+}
+
+// title is the top border of the table, with the title of the screen in it.
+func title(m *Model) string {
+	if i := titleIndex(m); i >= 0 {
+		return frameLines(m)[i]
+	}
+	return ""
+}
+
+// header is every line above the table: the info, the numbers and the key menu.
+func header(m *Model) string {
+	if i := titleIndex(m); i >= 0 {
+		return strings.Join(frameLines(m)[:i], "\n")
+	}
+	return ""
+}
+
+// keysOf is the header with the runs of spaces that align its columns made one, so "<r> Run" finds the key.
+func keysOf(m *Model) string { return spaces.ReplaceAllString(header(m), " ") }
+
+var spaces = regexp.MustCompile(` {2,}`)
+
+// footer is the breadcrumbs and the message, and the table while a question or a form is open over it.
+func footer(m *Model) string {
+	lines := frameLines(m)
+	out := strings.Join(lines[len(lines)-2:], "\n")
+	if m.pending != nil || m.form != nil {
+		out = strings.Join(lines[max(0, titleIndex(m)):], "\n")
+	}
+	return out
+}
 
 func goTo(m *Model, screen string) {
 	typ(m, ":"+screen)
@@ -44,7 +81,7 @@ func TestNewApp_OpensOnOverviewOrProjects(t *testing.T) {
 
 	m, _ = startApp(t, "")
 	require.Contains(t, title(m), "Projects")
-	require.Contains(t, header(m), "project: none")
+	require.Contains(t, header(m), "Project: none")
 	require.Contains(t, frame(m), "Acme")
 }
 
@@ -54,7 +91,7 @@ func TestDrill_DownTheDesignOrder(t *testing.T) {
 
 	press(m, tea.KeyEnter)
 	require.Contains(t, title(m), "Resources")
-	require.Contains(t, title(m), "connection_id="+connID)
+	require.Contains(t, title(m), "(shop/prod-aws)")
 	require.True(t, platform.has("/project/shop/resource", "connection_id", connID))
 	require.Contains(t, frame(m), "orders-db")
 
@@ -80,7 +117,7 @@ func TestDrill_EscGoesBackOneScreenAtATime(t *testing.T) {
 
 	press(m, tea.KeyEscape)
 	require.Contains(t, title(m), "Backups")
-	require.Contains(t, title(m), "resource_id="+resID, "the scope of the screen it went back to")
+	require.Contains(t, title(m), "(shop/orders-db)", "the scope of the screen it went back to")
 	press(m, tea.KeyEscape)
 	require.Contains(t, title(m), "Resources")
 	press(m, tea.KeyEscape)
@@ -102,7 +139,7 @@ func TestEsc_ClearsTheFilterBeforeGoingBack(t *testing.T) {
 	press(m, tea.KeyEscape)
 	require.Contains(t, title(m), "Resources")
 	require.NotContains(t, title(m), "/orders")
-	require.Contains(t, title(m), "connection_id="+connID, "the scope is not a filter")
+	require.Contains(t, title(m), "(shop/prod-aws)", "the scope is not a filter")
 
 	press(m, tea.KeyEscape)
 	require.Contains(t, title(m), "Connections")
@@ -126,7 +163,7 @@ func TestDrill_ProjectSwitchesAndIsRemembered(t *testing.T) {
 	press(m, tea.KeyEnter)
 
 	require.Contains(t, title(m), "Overview")
-	require.Contains(t, header(m), "project: acme")
+	require.Contains(t, header(m), "Project: acme")
 	_, asked := platform.query("/project/acme/connection")
 	require.True(t, asked)
 	cfg, err := cli.LoadConfig()
@@ -135,7 +172,7 @@ func TestDrill_ProjectSwitchesAndIsRemembered(t *testing.T) {
 
 	press(m, tea.KeyEscape)
 	require.Contains(t, title(m), "Projects")
-	require.Contains(t, header(m), "project: none", "back to where no project was open")
+	require.Contains(t, header(m), "Project: none", "back to where no project was open")
 }
 
 func TestDrill_RunsToBackups(t *testing.T) {

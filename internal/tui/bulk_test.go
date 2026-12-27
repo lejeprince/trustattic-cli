@@ -40,8 +40,8 @@ func TestBulk_SpaceSelectsRowsAndTheTitleCountsThem(t *testing.T) {
 	space(m)
 
 	require.Contains(t, title(m), "2 selected")
-	require.Len(t, regexp.MustCompile(`(?m)^[ >]\*`).FindAllString(frame(m), -1), 2, "a mark at each selected row")
-	require.Contains(t, footer(m), "<space> select")
+	require.Len(t, regexp.MustCompile(`(?m)^│[ >]\*`).FindAllString(frame(m), -1), 2, "a mark at each selected row")
+	require.Contains(t, keysOf(m), "<space> Select")
 
 	press(m, tea.KeyUp)
 	space(m)

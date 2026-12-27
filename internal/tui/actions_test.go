@@ -3,18 +3,11 @@ package tui
 import (
 	"encoding/json"
 	"fmt"
-	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/stretchr/testify/require"
 )
-
-// footer is the last lines of the screen: the keys, a message, or the question of an action.
-func footer(m *Model) string {
-	lines := strings.Split(frame(m), "\n")
-	return strings.Join(lines[len(lines)-4:], "\n")
-}
 
 func ctrlD(m *Model) { send(m, tea.KeyPressMsg{Code: 'd', Mod: tea.ModCtrl}) }
 
@@ -26,7 +19,7 @@ func withRoute(path, body string) func(*fake) {
 func TestActions_RunAsksAndWarnsAboutCost(t *testing.T) {
 	m, platform := startApp(t, "shop")
 	goTo(m, "schedules")
-	require.Contains(t, footer(m), "<r> run")
+	require.Contains(t, keysOf(m), "<r> Run")
 
 	typ(m, "r")
 	require.Contains(t, footer(m), "nightly")
@@ -47,8 +40,8 @@ func TestActions_RunAsksAndWarnsAboutCost(t *testing.T) {
 func TestActions_PauseAsksAndSendsTheScheduleBack(t *testing.T) {
 	m, platform := startApp(t, "shop")
 	goTo(m, "schedules")
-	require.Contains(t, footer(m), "<p> pause")
-	require.NotContains(t, footer(m), "<p> resume")
+	require.Contains(t, keysOf(m), "<p> Pause")
+	require.NotContains(t, keysOf(m), "<p> Resume")
 
 	typ(m, "p")
 	require.Empty(t, platform.changes(), "pause asks first")
@@ -71,7 +64,7 @@ func TestActions_ResumeDoesNotAsk(t *testing.T) {
 	disabled := list(fmt.Sprintf(`{"id":%q,"name":"nightly","cron_expression":"0 2 * * *","status":"DISABLED","selector":{},"settings":{},"next_run":"2026-12-27T02:00:00Z"}`, schedID))
 	m, platform := startAppWith(t, "shop", withRoute("/project/p/schedule", disabled))
 	goTo(m, "schedules")
-	require.Contains(t, footer(m), "<p> resume")
+	require.Contains(t, keysOf(m), "<p> Resume")
 
 	typ(m, "p")
 
@@ -84,7 +77,7 @@ func TestActions_ResumeDoesNotAsk(t *testing.T) {
 func TestActions_DeleteConnectionAsksForTheName(t *testing.T) {
 	m, platform := startApp(t, "shop")
 	goTo(m, "connections")
-	require.Contains(t, footer(m), "<ctrl+d> delete")
+	require.Contains(t, keysOf(m), "<ctrl-d> Delete")
 
 	ctrlD(m)
 	require.Contains(t, footer(m), "prod-aws")
@@ -105,7 +98,7 @@ func TestActions_DeleteConnectionAsksForTheName(t *testing.T) {
 func TestActions_CheckConnectionShowsTheReport(t *testing.T) {
 	m, platform := startApp(t, "shop")
 	goTo(m, "connections")
-	require.Contains(t, footer(m), "<c> check")
+	require.Contains(t, keysOf(m), "<c> Check")
 
 	typ(m, "c")
 
@@ -135,7 +128,7 @@ func TestActions_RestoreOnlyWhenTheBackupCanBeRestored(t *testing.T) {
 	t.Run("restorable: asks, then restores with defaults", func(t *testing.T) {
 		m, platform := startApp(t, "shop")
 		goTo(m, "backups")
-		require.Contains(t, footer(m), "<r> restore")
+		require.Contains(t, keysOf(m), "<r> Restore")
 
 		typ(m, "r")
 		require.Contains(t, footer(m), "Restore")
@@ -177,7 +170,7 @@ func TestActions_RestoreOnlyWhenTheBackupCanBeRestored(t *testing.T) {
 		notRestorable := list(fmt.Sprintf(`{"id":%q,"backup_type":"db_snapshot","provider_resource_id":"db-1","provider_region":"eu-west-1","provider_kind":"aws","status":"AVAILABLE","restorable":false,"created_internally":true,"last_seen_at":"2026-12-26T00:00:00Z"}`, backupID))
 		m, platform := startAppWith(t, "shop", withRoute("/project/p/backup", notRestorable))
 		goTo(m, "backups")
-		require.NotContains(t, footer(m), "<r> restore")
+		require.NotContains(t, keysOf(m), "<r> Restore")
 
 		typ(m, "r")
 
@@ -192,7 +185,7 @@ func TestActions_ReadOnlyShowsInTheHeaderAndStopsEveryChange(t *testing.T) {
 	require.Contains(t, header(m), "READ-ONLY")
 
 	goTo(m, "schedules")
-	require.NotContains(t, footer(m), "<r> run")
+	require.NotContains(t, keysOf(m), "<r> Run")
 	typ(m, "r")
 	require.Contains(t, footer(m), "read-only")
 	ctrlD(m)
@@ -210,7 +203,7 @@ func TestActions_HiddenWithoutThePermission(t *testing.T) {
 	viewOnly := list(fmt.Sprintf(`{"account":{"id":%q,"name":"Jane","email":"jane@example.com","type":"USER","status":"ACTIVE"},"permissions_scope":[{"project_id":%q,"permissions":["project/view","project/manage"]}]}`, meID, shopID))
 	m, platform := startAppWith(t, "shop", withRoute("/account", viewOnly))
 	goTo(m, "schedules")
-	require.NotContains(t, footer(m), "<r> run")
+	require.NotContains(t, keysOf(m), "<r> Run")
 
 	typ(m, "r")
 
@@ -248,7 +241,7 @@ func ownAccount(kind, permissions string) string {
 
 func TestForms_NewProjectAsksFieldByField(t *testing.T) {
 	m, platform := startApp(t, "")
-	require.Contains(t, footer(m), "<n> new")
+	require.Contains(t, keysOf(m), "<n> New")
 
 	typ(m, "n")
 	require.Contains(t, footer(m), "Name")
@@ -294,7 +287,7 @@ func TestForms_NewProjectWarnsAServiceAccount(t *testing.T) {
 
 func TestForms_EditProjectOffersTheCurrentValues(t *testing.T) {
 	m, platform := startApp(t, "")
-	require.Contains(t, footer(m), "<e> edit")
+	require.Contains(t, keysOf(m), "<e> Edit")
 
 	typ(m, "e")
 	require.Contains(t, footer(m), "Shop")
@@ -313,7 +306,7 @@ func TestForms_EditProjectOffersTheCurrentValues(t *testing.T) {
 func TestForms_InviteAMember(t *testing.T) {
 	m, platform := startApp(t, "shop")
 	goTo(m, "members")
-	require.Contains(t, footer(m), "<i> invite")
+	require.Contains(t, keysOf(m), "<i> Invite")
 
 	typ(m, "i")
 	typ(m, "new@example.com")
@@ -373,7 +366,7 @@ func TestForms_SetThePermissionsToNothingSendsNothing(t *testing.T) {
 func TestForms_RemoveAMemberAsksForTheName(t *testing.T) {
 	m, platform := startApp(t, "shop")
 	goTo(m, "members")
-	require.Contains(t, footer(m), "<ctrl+d> remove")
+	require.Contains(t, keysOf(m), "<ctrl-d> Remove")
 
 	ctrlD(m)
 	require.Contains(t, footer(m), "Max")
@@ -393,7 +386,7 @@ func TestForms_RemoveAMemberAsksForTheName(t *testing.T) {
 func TestForms_LeaveTheProject(t *testing.T) {
 	m, platform := startApp(t, "shop")
 	goTo(m, "members")
-	require.Contains(t, footer(m), "<l> leave")
+	require.Contains(t, keysOf(m), "<l> Leave")
 
 	typ(m, "l")
 	require.Contains(t, footer(m), "Leave")
@@ -411,7 +404,7 @@ func TestForms_LeaveTheProject(t *testing.T) {
 func TestForms_LeaveNeedsProjectManageAndSaysSo(t *testing.T) {
 	m, platform := startAppWith(t, "shop", withRoute("/account", ownAccount("USER", `["project/view"]`)))
 	goTo(m, "members")
-	require.NotContains(t, footer(m), "<l> leave")
+	require.NotContains(t, keysOf(m), "<l> Leave")
 
 	typ(m, "l")
 
@@ -474,7 +467,7 @@ func TestForms_NewTokenShowsTheKeyOnceAndCopiesIt(t *testing.T) {
 	created := `{"data":[],"meta":{"total":0},"id":"66666666-6666-6666-6666-666666666667","account_id":"` + meID + `","name":"deploy","created_at":"2026-12-26T00:00:00Z","expire_at":"2027-01-31T00:00:00Z","masked_key":"tt_secret_key"}`
 	m, platform := startAppWith(t, "shop", withRoute("/account/"+meID+"/token", created))
 	goTo(m, "tokens")
-	require.Contains(t, footer(m), "<n> new")
+	require.Contains(t, keysOf(m), "<n> New")
 
 	typ(m, "n")
 	typ(m, "deploy")
@@ -488,7 +481,7 @@ func TestForms_NewTokenShowsTheKeyOnceAndCopiesIt(t *testing.T) {
 	require.Contains(t, got[0].Body, `"name":"deploy"`)
 	require.Contains(t, got[0].Body, `"expire_at":"2027-01-3`)
 	require.Contains(t, frame(m), "tt_secret_key")
-	require.Contains(t, frame(m), "<c> copy")
+	require.Contains(t, keysOf(m), "<c> Copy")
 
 	_, cmd := m.Update(tea.KeyPressMsg{Code: 'c', Text: "c"})
 	require.NotNil(t, cmd, "copying sends the key to the clipboard")
@@ -503,7 +496,7 @@ func TestForms_NewTokenShowsTheKeyOnceAndCopiesIt(t *testing.T) {
 func TestForms_RevokeATokenAsksForTheName(t *testing.T) {
 	m, platform := startApp(t, "shop")
 	goTo(m, "tokens")
-	require.Contains(t, footer(m), "<ctrl+d> revoke")
+	require.Contains(t, keysOf(m), "<ctrl-d> Revoke")
 
 	ctrlD(m)
 	typ(m, "nope")
@@ -522,7 +515,7 @@ func TestForms_RevokeATokenAsksForTheName(t *testing.T) {
 func TestForms_ReadOnlyStopsNewAndEdit(t *testing.T) {
 	t.Setenv("TRUSTATTIC_READONLY", "1")
 	m, platform := startApp(t, "")
-	require.NotContains(t, footer(m), "<n> new")
+	require.NotContains(t, keysOf(m), "<n> New")
 
 	typ(m, "n")
 	require.Contains(t, footer(m), "read-only")

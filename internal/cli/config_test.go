@@ -1,8 +1,10 @@
 package cli_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -30,6 +32,18 @@ func TestSaveConfig_ThenLoadConfig_RoundTrips(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "svc-abc", got.Token)
 	require.Equal(t, "acme", got.CurrentProject)
+}
+
+func TestSaveConfig_LeavesNoTemporaryFile(t *testing.T) {
+	dir := isolate(t)
+
+	require.NoError(t, cli.SaveConfig(cli.Config{Token: "one"}))
+	require.NoError(t, cli.SaveConfig(cli.Config{Token: "two"}))
+
+	entries, err := os.ReadDir(filepath.Join(dir, "trustattic"))
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	require.Equal(t, "config.yaml", entries[0].Name())
 }
 
 func TestSaveConfig_WritesWithOwnerOnlyPermissions(t *testing.T) {
@@ -114,4 +128,53 @@ func TestSaveConfig_TightensPermissionsOnAnExistingLooserFile(t *testing.T) {
 // URL without /api/v2 would 404 against every real endpoint.
 func TestDefaultAPIURL_IncludesTheSpecsBasePath(t *testing.T) {
 	require.Equal(t, "https://api.trustattic.com/api/v2", cli.DefaultAPIURL)
+}
+
+func TestUpdateConfig_ConcurrentChangesAllSurvive(t *testing.T) {
+	isolate(t)
+	require.NoError(t, cli.SaveConfig(cli.Config{Token: "secret"}))
+
+	var wg sync.WaitGroup
+	for i := range 20 {
+		wg.Go(func() {
+			require.NoError(t, cli.UpdateConfig(func(c *cli.Config) {
+				if c.NumberedProjects == nil {
+					c.NumberedProjects = map[string][]string{}
+				}
+				c.NumberedProjects[fmt.Sprint(i)] = []string{"shop", "", "dev"}
+			}))
+		})
+	}
+	wg.Wait()
+
+	cfg, err := cli.LoadConfig()
+	require.NoError(t, err)
+	require.Equal(t, "secret", cfg.Token)
+	require.Len(t, cfg.NumberedProjects, 20)
+	require.Equal(t, []string{"shop", "", "dev"}, cfg.NumberedProjects["7"])
+}
+
+func TestConfig_NumberedProjectsRoundTrip(t *testing.T) {
+	isolate(t)
+	want := map[string][]string{"acct-1": {"shop", "", "dev"}, "acct-2": {"acme"}}
+
+	require.NoError(t, cli.SaveConfig(cli.Config{Token: "t", NumberedProjects: want}))
+
+	got, err := cli.LoadConfig()
+	require.NoError(t, err)
+	require.Equal(t, want, got.NumberedProjects)
+}
+
+func TestUpdateConfig_BrokenFileSavesNothing(t *testing.T) {
+	dir := isolate(t)
+	path := filepath.Join(dir, "trustattic", "config.yaml")
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	require.NoError(t, os.WriteFile(path, []byte("token: [broken"), 0o600))
+
+	err := cli.UpdateConfig(func(c *cli.Config) { c.CurrentProject = "acme" })
+
+	require.Error(t, err)
+	data, readErr := os.ReadFile(path)
+	require.NoError(t, readErr)
+	require.Equal(t, "token: [broken", string(data))
 }

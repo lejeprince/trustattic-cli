@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync"
 
 	"gopkg.in/yaml.v3"
 )
@@ -25,6 +26,8 @@ var ErrNotLoggedIn = errors.New("not logged in: run `trustattic login` or set TR
 type Config struct {
 	Token          string `yaml:"token,omitempty"`
 	CurrentProject string `yaml:"current_project,omitempty"`
+	// NumberedProjects is, per account ID, the project slugs of keys 1 to 9 in the app; an empty string is a free number.
+	NumberedProjects map[string][]string `yaml:"numbered_projects,omitempty"`
 }
 
 func configPath() (string, error) {
@@ -71,7 +74,20 @@ func SaveConfig(cfg Config) error {
 	if err != nil {
 		return fmt.Errorf("encode config: %w", err)
 	}
-	if err := os.WriteFile(path, data, 0o600); err != nil {
+	// A reader never sees a half-written file: write beside it, then rename over it.
+	file, err := os.CreateTemp(dir, "config-*.yaml")
+	if err != nil {
+		return fmt.Errorf("write config: %w", err)
+	}
+	_, err = file.Write(data)
+	if closed := file.Close(); err == nil {
+		err = closed
+	}
+	if err == nil {
+		err = os.Rename(file.Name(), path)
+	}
+	if err != nil {
+		_ = os.Remove(file.Name())
 		return fmt.Errorf("write config: %w", err)
 	}
 	// MkdirAll's and WriteFile's mode arguments only apply on *creation*
@@ -86,6 +102,20 @@ func SaveConfig(cfg Config) error {
 		return fmt.Errorf("secure config file: %w", err)
 	}
 	return nil
+}
+
+var updateMu sync.Mutex
+
+// UpdateConfig loads the config file, applies change and saves it under a lock; a failed load saves nothing.
+func UpdateConfig(change func(*Config)) error {
+	updateMu.Lock()
+	defer updateMu.Unlock()
+	cfg, err := LoadConfig()
+	if err != nil {
+		return err
+	}
+	change(&cfg)
+	return SaveConfig(cfg)
 }
 
 // ResolveToken returns the service-account token to authenticate with:

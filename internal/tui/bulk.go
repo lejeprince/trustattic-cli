@@ -23,9 +23,10 @@ type bulkRow struct {
 
 // bulkMsg is the end of an action on several rows: the error of each, in order.
 type bulkMsg struct {
-	act  RowAction
-	rows []Row
-	errs []error
+	project string
+	act     RowAction
+	rows    []Row
+	errs    []error
 	// reports are what each row's action returned, such as the report of a check.
 	reports []string
 }
@@ -138,13 +139,23 @@ func (m *Model) runBulk(p *pending) tea.Cmd {
 			reports[i], err = b.act.Run(ctx, project, b.row, nil)
 			return err
 		})
-		return bulkMsg{act: p.act, rows: rows, errs: errs, reports: reports}
+		return bulkMsg{project: project, act: p.act, rows: rows, errs: errs, reports: reports}
 	}
 }
 
 // onBulk shows what worked and what failed.
 func (m *Model) onBulk(msg bulkMsg) {
 	m.screen.lastAttempt = time.Time{}
+	if msg.project != m.project {
+		failed := 0
+		for _, err := range msg.errs {
+			if err != nil {
+				failed++
+			}
+		}
+		m.message = fmt.Sprintf("In project %s: %s %ss: %d done, %d failed", clean(msg.project), msg.act.Label, msg.act.Noun, len(msg.errs)-failed, failed)
+		return
+	}
 	var done, failed []string
 	for i, row := range msg.rows {
 		name := cmp.Or(rowName(row), text(row["id"]))

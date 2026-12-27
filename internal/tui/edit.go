@@ -38,6 +38,7 @@ type editState struct {
 
 // editReadMsg is the row, read for the editor.
 type editReadMsg struct {
+	project  string
 	edit     *YAMLEdit
 	row      Row
 	original []byte
@@ -66,7 +67,7 @@ func (m *Model) onEditKey(key string) (cmd tea.Cmd, ok bool) {
 		project, row := m.project, rows[s.cursor]
 		return func() tea.Msg {
 			original, err := edit.Read(context.Background(), project, row)
-			return editReadMsg{edit: edit, row: row, original: original, err: err}
+			return editReadMsg{project: project, edit: edit, row: row, original: original, err: err}
 		}, true
 	}
 	return nil, true
@@ -74,6 +75,10 @@ func (m *Model) onEditKey(key string) (cmd tea.Cmd, ok bool) {
 
 // onEditRead writes the row to a private file and opens the editor on it.
 func (m *Model) onEditRead(msg editReadMsg) tea.Cmd {
+	if msg.project != m.project {
+		m.message = "In project " + clean(msg.project) + ": the " + msg.edit.Noun + " was not opened, the project changed"
+		return nil
+	}
 	if errors.Is(msg.err, action.ErrSchedulePaused) {
 		m.message = "A paused " + msg.edit.Noun + " cannot be edited: resume it first"
 		return nil

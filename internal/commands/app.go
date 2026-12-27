@@ -22,5 +22,5 @@ func runApp(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	return tui.Run(cmd.Context(), api, cfg.CurrentProject)
+	return tui.Run(cmd.Context(), api, cfg.CurrentProject, cmd.Root().Version)
 }
