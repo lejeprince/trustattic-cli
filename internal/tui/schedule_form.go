@@ -64,25 +64,25 @@ func scheduleForm(api client.ClientWithResponsesInterface) *Form {
 			}
 			return ""
 		},
-		Submit: func(ctx context.Context, project string, r Row, answers []string) error {
+		Submit: func(ctx context.Context, project string, r Row, answers []string) (string, error) {
 			fields, err := scheduleFields(answers)
 			if err != nil {
-				return err
+				return "", err
 			}
 			patch, err := fields.Patch()
 			if err != nil {
-				return err
+				return "", err
 			}
 			if r == nil {
 				_, err = action.CreateSchedule(ctx, api, project, patch)
-				return err
+				return "", err
 			}
 			id, err := rowID(r)
 			if err != nil {
-				return err
+				return "", err
 			}
 			_, err = action.UpdateSchedule(ctx, api, project, id, patch)
-			return err
+			return "", err
 		},
 	}
 }

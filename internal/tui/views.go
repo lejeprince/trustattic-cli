@@ -156,6 +156,7 @@ func connectionsView(api client.ClientWithResponsesInterface) View {
 			{Title: "PROVIDER", Key: "provider_kind", NoSort: true},
 			{Title: "STATUS", Key: "status", Status: true},
 		},
+		Form: connectionForm(api),
 		Actions: []RowAction{
 			{Key: "c", Label: "check", Noun: "connection", Action: action.Get("connection.check"),
 				Run: func(ctx context.Context, project string, r Row, _ []string) (string, error) {

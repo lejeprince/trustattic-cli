@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"github.com/trustattic/trustattic-cli/internal/action"
 	"github.com/trustattic/trustattic-cli/internal/cli"
@@ -16,6 +17,8 @@ import (
 type Step struct {
 	Prompt  string
 	Initial string
+	// Secret answers are typed hidden.
+	Secret bool
 	// Skip is set when the step does not apply to the answers so far; a skipped step has an empty answer.
 	Skip func(answers []string) bool
 	// Refuse is why the answer is not taken; empty when it is.
@@ -28,13 +31,13 @@ type Form struct {
 	Noun           string
 	Create, Update action.Action
 	Steps          func(r Row) []Step
-	// Paused tells that the row is not edited until it is resumed, which the action with the id Resume does after a question.
+	// Paused tells that the row is not edited until it is resumed, which the action with the id Resume does after a question; nil when a row can always be edited.
 	Paused func(r Row) bool
 	Resume string
 	// Check is the line under the form after step `answered` was answered; it may ask the API. Empty shows nothing.
 	Check func(ctx context.Context, project string, answers []string, answered int) string
-	// Submit sends the answers: a new item when r is nil, else the change of r.
-	Submit func(ctx context.Context, project string, r Row, answers []string) error
+	// Submit sends the answers: a new item when r is nil, else the change of r. A report it returns is shown once the form is closed.
+	Submit func(ctx context.Context, project string, r Row, answers []string) (report string, err error)
 }
 
 // formState is a form that is open.
@@ -58,7 +61,10 @@ type checkMsg struct {
 }
 
 // submitMsg is the end of a submit.
-type submitMsg struct{ err error }
+type submitMsg struct {
+	report string
+	err    error
+}
 
 // onOpenKey handles n and e on a screen that has a form; ok is false when the key is neither.
 func (m *Model) onOpenKey(key string) (cmd tea.Cmd, ok bool) {
@@ -80,7 +86,7 @@ func (m *Model) onOpenKey(key string) (cmd tea.Cmd, ok bool) {
 		m.message = "read-only mode: nothing can be changed"
 	case !m.permitted(act):
 		m.message = "needs permission " + act.Permission
-	case row != nil && form.Paused(row):
+	case row != nil && form.Paused != nil && form.Paused(row):
 		resume := slices.IndexFunc(s.view.Actions, func(ra RowAction) bool { return ra.Action.ID == form.Resume })
 		m.pending = &pending{act: s.view.Actions[resume], row: row, edit: true, note: "A paused " + form.Noun + " cannot be edited. Resume it first."}
 	default:
@@ -104,6 +110,10 @@ func (m *Model) openForm(r Row) tea.Cmd {
 func (m *Model) showStep() tea.Cmd {
 	f := m.form
 	m.input.Prompt = "> "
+	m.input.EchoMode = textinput.EchoNormal
+	if f.steps[f.at].Secret {
+		m.input.EchoMode = textinput.EchoPassword
+	}
 	m.input.SetValue(f.answers[f.at])
 	m.input.CursorEnd()
 	return m.input.Focus()
@@ -112,6 +122,8 @@ func (m *Model) showStep() tea.Cmd {
 func (m *Model) closeForm() {
 	m.form = nil
 	m.input.Blur()
+	m.input.SetValue("")
+	m.input.EchoMode = textinput.EchoNormal
 }
 
 func (m *Model) onFormKey(msg tea.KeyPressMsg) tea.Cmd {
@@ -168,7 +180,10 @@ func (m *Model) nextStep() tea.Cmd {
 	}
 	f.sending = true
 	row := f.row
-	return func() tea.Msg { return submitMsg{f.Submit(context.Background(), project, row, answers)} }
+	return func() tea.Msg {
+		report, err := f.Submit(context.Background(), project, row, answers)
+		return submitMsg{report, err}
+	}
 }
 
 func (m *Model) onCheck(msg checkMsg) {
@@ -191,6 +206,9 @@ func (m *Model) onSubmit(msg submitMsg) {
 	m.message = fmt.Sprintf("Done: %s %s", done, f.Noun)
 	m.screen.lastAttempt = time.Time{}
 	m.closeForm()
+	if msg.report != "" {
+		m.showText(done+" "+f.Noun, msg.report)
+	}
 }
 
 // formText is the question of the open form, the answers' check and the keys.
