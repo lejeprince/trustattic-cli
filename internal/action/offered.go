@@ -67,3 +67,19 @@ func OwnAccount(ctx context.Context, api client.ClientWithResponsesInterface) (c
 	}
 	return own[0], nil
 }
+
+// TokenAccountID is the account whose tokens are worked on: the one given, else the signed-in one.
+func TokenAccountID(ctx context.Context, api client.ClientWithResponsesInterface, given string) (uuid.UUID, error) {
+	if given != "" {
+		id, err := uuid.Parse(given)
+		if err != nil {
+			return uuid.Nil, fmt.Errorf("%w: account id: %w", cli.ErrUsage, err)
+		}
+		return id, nil
+	}
+	own, err := OwnAccount(ctx, api)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return own.Account.Id, nil
+}

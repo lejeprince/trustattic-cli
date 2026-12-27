@@ -181,25 +181,3 @@ func TestKeylessSetup_NotOfferedIsAnAPIError(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, http.StatusBadRequest, apiErr.StatusCode)
 }
-
-func TestProviders_OnlyThoseTheCLIHasFieldsFor(t *testing.T) {
-	for name, tc := range map[string]struct {
-		body string
-		want []string
-	}{
-		"none":             {`{"providers":[]}`, nil},
-		"one":              {`{"providers":[{"kind":"gcp","features":[]}]}`, []string{"gcp"}},
-		"two, one unknown": {`{"providers":[{"kind":"aws","features":[]},{"kind":"oracle","features":[]}]}`, []string{"aws"}},
-		"all, sorted":      {`{"providers":[{"kind":"azure","features":[]},{"kind":"gcp","features":[]},{"kind":"aws","features":[]}]}`, []string{"aws", "azure", "gcp"}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			api, seen, _ := platformAPI(t, http.StatusOK, tc.body)
-
-			got, err := action.Providers(context.Background(), api)
-
-			require.NoError(t, err)
-			require.Equal(t, tc.want, got)
-			require.Equal(t, "/external-types", seen.URL.Path)
-		})
-	}
-}

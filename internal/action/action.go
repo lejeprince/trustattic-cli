@@ -31,6 +31,8 @@ type Action struct {
 	Confirm    Confirm
 	// Warning is shown before the action runs: what it costs or what it removes; empty when there is nothing to warn about.
 	Warning string
+	// ServiceWarning is shown before the action runs, only when the signed-in account is a service account.
+	ServiceWarning string
 }
 
 // All is every action the CLI has. TestEveryOperationIsClaimedOrSkipped fails
@@ -44,7 +46,7 @@ var All = []Action{
 	{ID: "connection.list", Operations: []string{"ConnectionGet"}, Permission: ProjectView},
 	{ID: "connection.get", Operations: []string{"ConnectionGet"}, Permission: ProjectView},
 	{ID: "connection.check", Operations: []string{"ConnectionCheck"}, Permission: ConnectionManage},
-	{ID: "connection.create", Operations: []string{"ConnectionPost", "CommonExternalTypes"}, Permission: ConnectionManage, Confirm: ConfirmYes},
+	{ID: "connection.create", Operations: []string{"ConnectionPost"}, Permission: ConnectionManage, Confirm: ConfirmYes},
 	{ID: "connection.update", Operations: []string{"ConnectionPut"}, Permission: ConnectionManage, Confirm: ConfirmYes},
 	{ID: "connection.keyless", Operations: []string{"ConnectionKeylessGet"}, Permission: ConnectionManage},
 	{ID: "connection.delete", Operations: []string{"ConnectionDelete"}, Permission: ConnectionManage, Confirm: ConfirmType,
@@ -56,6 +58,8 @@ var All = []Action{
 	{ID: "schedule.history", Operations: []string{"ScheduleGetHistory"}, Permission: ProjectView},
 	{ID: "schedule.run", Operations: []string{"ScheduleRunPost"}, Permission: ScheduleManage, Confirm: ConfirmYes,
 		Warning: "This runs the schedule now. It creates backups in the customer's cloud account and costs money."},
+	{ID: "schedule.create", Operations: []string{"SchedulePost"}, Permission: ScheduleManage, Confirm: ConfirmYes},
+	{ID: "schedule.update", Operations: []string{"SchedulePut"}, Permission: ScheduleManage, Confirm: ConfirmYes},
 	{ID: "schedule.pause", Operations: []string{"SchedulePut"}, Permission: ScheduleManage, Confirm: ConfirmYes},
 	{ID: "schedule.resume", Operations: []string{"SchedulePut"}, Permission: ScheduleManage},
 	{ID: "schedule.delete", Operations: []string{"ScheduleDelete"}, Permission: ScheduleManage, Confirm: ConfirmYes},
@@ -65,6 +69,23 @@ var All = []Action{
 	{ID: "restore.list", Operations: []string{"RestoreGet"}, Permission: ProjectView},
 	{ID: "restore.get", Operations: []string{"RestoreGet"}, Permission: ProjectView},
 	{ID: "activity.list", Operations: []string{"ActivityLogGet"}, Permission: ProjectManage},
+	{ID: "project.create", Operations: []string{"ProjectPost"},
+		ServiceWarning: "The service account you are signed in as becomes the only manager of the project."},
+	// No permission: it is per project, and the projects screen can edit a project that is not open. The API answers 403.
+	{ID: "project.update", Operations: []string{"ProjectPut"}},
+	{ID: "member.invite", Operations: []string{"ProjectInvitePost"}, Permission: ProjectManage},
+	{ID: "member.set", Operations: []string{"ProjectAccountPut"}, Permission: ProjectManage},
+	{ID: "member.remove", Operations: []string{"ProjectAccountPut"}, Permission: ProjectManage, Confirm: ConfirmType,
+		Warning: "The account loses access to the project."},
+	// The API lets only a manager change memberships, the own one too.
+	{ID: "member.leave", Operations: []string{"ProjectAccountPut"}, Permission: ProjectManage, Confirm: ConfirmYes,
+		Warning: "You lose access to the project until a manager invites you again."},
+	{ID: "account.create", Operations: []string{"AccountPost"}},
+	{ID: "account.update", Operations: []string{"AccountPut"}},
+	{ID: "token.create", Operations: []string{"AccountTokensPost"}},
+	{ID: "token.revoke", Operations: []string{"AccountTokensDelete"}, Confirm: ConfirmType,
+		Warning: "The token stops working at once and stays in the list as revoked."},
+	{ID: "permission.list", Operations: []string{"CommonPermissions"}},
 }
 
 // Get returns the action with the id. An id that is not in All is a mistake in the code, so it panics.

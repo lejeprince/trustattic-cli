@@ -1,9 +1,7 @@
 package action
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 
@@ -83,27 +81,4 @@ func AccessData(kind string, values map[string]string) (client.AccessData, error
 		return data, fmt.Errorf("encode access data: %w", err)
 	}
 	return data, nil
-}
-
-// Providers returns the provider kinds the API offers that the CLI can ask credentials for, sorted.
-func Providers(ctx context.Context, api client.ClientWithResponsesInterface) ([]string, error) {
-	resp, err := api.CommonExternalTypesWithResponse(ctx)
-	if err != nil {
-		return nil, failed("list providers", err)
-	}
-	if err := cli.CheckStatus(resp.StatusCode(), resp.Body); err != nil {
-		return nil, fmt.Errorf("list providers: %w", err)
-	}
-	if resp.JSON200 == nil {
-		return nil, errors.New("list providers: the answer is not JSON")
-	}
-
-	var kinds []string
-	for _, p := range resp.JSON200.Providers {
-		if len(CredentialsFor(p.Kind, false)) > 0 {
-			kinds = append(kinds, p.Kind)
-		}
-	}
-	slices.Sort(kinds)
-	return kinds, nil
 }

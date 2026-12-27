@@ -1,11 +1,11 @@
 package tui
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
@@ -15,158 +15,219 @@ import (
 
 // Step is one question of a form.
 type Step struct {
-	Key, Label string
+	Prompt  string
+	Initial string
 	// Secret answers are typed hidden.
 	Secret bool
-	// Choices are the answers allowed; an empty answer takes Default, else the first.
-	Choices []string
-	// Default is filled in for free text, and is the answer to an empty choice.
-	Default string
-	// Note is shown above the question.
-	Note func(answers map[string]string) string
-	// Skip tells that the answers so far make the question needless.
-	Skip func(answers map[string]string) bool
+	// Skip is set when the step does not apply to the answers so far; a skipped step has an empty answer.
+	Skip func(answers []string) bool
+	// Refuse is why the answer is not taken; empty when it is.
+	Refuse func(answer string) string
 }
 
-// Form is the questions of one action and what to do with the answers. Sending the last answer is the confirmation.
+// Form is a step-by-step form of a screen: n opens it empty, e opens it on the row under the cursor.
 type Form struct {
-	// Label and Noun name what the form does, as a RowAction does.
-	Label, Noun string
-	Steps       []Step
-	// Submit sends the answers. The text it returns is shown as the report; empty shows a short message.
-	Submit func(ctx context.Context, answers map[string]string) (string, error)
+	// Noun is what the form makes, as the title says it.
+	Noun           string
+	Create, Update action.Action
+	Steps          func(r Row) []Step
+	// Paused tells that the row is not edited until it is resumed, which the action with the id Resume does after a question; nil when a row can always be edited.
+	Paused func(r Row) bool
+	Resume string
+	// Check is the line under the form after step `answered` was answered; it may ask the API. Empty shows nothing.
+	Check func(ctx context.Context, project string, answers []string, answered int) string
+	// Submit sends the answers: a new item when r is nil, else the change of r. A report it returns is shown once the form is closed.
+	Submit func(ctx context.Context, project string, r Row, answers []string) (report string, err error)
 }
 
-// FormAction is a key that opens a form.
-type FormAction struct {
-	Key, Label string
-	Action     action.Action
-	// OnRow is set when the form is about the row under the cursor, and not about a new one.
-	OnRow bool
-	// Start builds the form in the project; row is nil for a new one.
-	Start func(ctx context.Context, project string, row Row) (Form, error)
+// formState is a form that is open.
+type formState struct {
+	*Form
+	row     Row
+	steps   []Step
+	answers []string
+	at      int
+	// line is the answer of Check; gen drops the answers of a check that a later key made out of date.
+	line    string
+	gen     int
+	err     string
+	sending bool
 }
 
-// formMsg is a form that is ready to be asked, or why it could not start.
-type formMsg struct {
-	form Form
-	err  error
+// checkMsg is the line a check came back with.
+type checkMsg struct {
+	gen  int
+	line string
 }
 
-// asking is a form that waits for the answer to its current step.
-type asking struct {
-	Form
-	step    int
-	answers map[string]string
+// submitMsg is the end of a submit.
+type submitMsg struct {
+	report string
+	err    error
 }
 
-// onFormActionKey handles a key that a form of the screen is on; ok is false when none is.
-func (m *Model) onFormActionKey(key string) (cmd tea.Cmd, ok bool) {
-	for _, fa := range m.screen.view.Forms {
-		if fa.Key != key {
-			continue
-		}
-		rows := m.visible()
-		switch {
-		case fa.OnRow && m.screen.cursor >= len(rows):
-		case cli.ReadOnly():
-			m.message = "read-only mode: nothing can be changed"
-		case !m.offered(fa.Action):
-			m.message = "needs permission " + fa.Action.Permission
-		case m.project == "":
-			m.message = errNoProject.Error()
-		default:
-			var row Row
-			if fa.OnRow {
-				row = rows[m.screen.cursor]
-			}
-			project := m.project
-			m.message = "Opening the form…"
-			return func() tea.Msg {
-				form, err := fa.Start(context.Background(), project, row)
-				return formMsg{form: form, err: err}
-			}, true
-		}
-		return nil, true
+// onOpenKey handles n and e on a screen that has a form; ok is false when the key is neither.
+func (m *Model) onOpenKey(key string) (cmd tea.Cmd, ok bool) {
+	form, s := m.screen.view.Form, &m.screen
+	if form == nil || (key != "n" && key != "e") {
+		return nil, false
 	}
-	return nil, false
+	rows := m.visible()
+	act, row := form.Create, Row(nil)
+	if key == "e" {
+		if s.cursor >= len(rows) {
+			return nil, true
+		}
+		act, row = form.Update, rows[s.cursor]
+	}
+
+	switch {
+	case cli.ReadOnly():
+		m.message = "read-only mode: nothing can be changed"
+	case !m.permitted(act):
+		m.message = "needs permission " + act.Permission
+	case row != nil && form.Paused != nil && form.Paused(row):
+		resume := slices.IndexFunc(s.view.Actions, func(ra RowAction) bool { return ra.Action.ID == form.Resume })
+		m.pending = &pending{act: s.view.Actions[resume], row: row, edit: true, note: "A paused " + form.Noun + " cannot be edited. Resume it first."}
+	default:
+		return m.openForm(row), true
+	}
+	return nil, true
 }
 
-// askNext moves to the next question the answers so far call for, and sends the form when none is left.
-func (m *Model) askNext() tea.Cmd {
+// openForm opens the form of the screen on the row, or empty when the row is nil.
+func (m *Model) openForm(r Row) tea.Cmd {
+	f := m.screen.view.Form
+	m.form = &formState{Form: f, row: r, steps: f.Steps(r)}
+	m.form.answers = make([]string, len(m.form.steps))
+	for i, step := range m.form.steps {
+		m.form.answers[i] = step.Initial
+	}
+	return m.showStep()
+}
+
+// showStep puts the question of the current step in the input.
+func (m *Model) showStep() tea.Cmd {
 	f := m.form
-	for f.step < len(f.Steps) && f.Steps[f.step].Skip != nil && f.Steps[f.step].Skip(f.answers) {
-		f.step++
-	}
-	if f.step == len(f.Steps) {
-		m.form = nil
-		m.input.Blur()
-		m.input.SetValue("")
-		m.input.EchoMode = textinput.EchoNormal
-		return func() tea.Msg {
-			report, err := f.Submit(context.Background(), f.answers)
-			return actionMsg{act: RowAction{Label: f.Label, Noun: f.Noun}, report: report, err: err}
-		}
-	}
-
-	s := f.Steps[f.step]
-	m.input.Prompt = s.Label + ": "
-	if len(s.Choices) > 0 {
-		m.input.Prompt = fmt.Sprintf("%s [%s]: ", s.Label, strings.Join(s.Choices, "/"))
-	}
+	m.input.Prompt = "> "
 	m.input.EchoMode = textinput.EchoNormal
-	if s.Secret {
+	if f.steps[f.at].Secret {
 		m.input.EchoMode = textinput.EchoPassword
 	}
-	m.input.SetValue("")
-	if len(s.Choices) == 0 {
-		m.input.SetValue(s.Default)
-	}
+	m.input.SetValue(f.answers[f.at])
+	m.input.CursorEnd()
 	return m.input.Focus()
 }
 
-// onFormKey handles a key while a form waits for an answer.
+func (m *Model) closeForm() {
+	m.form = nil
+	m.input.Blur()
+	m.input.SetValue("")
+	m.input.EchoMode = textinput.EchoNormal
+}
+
 func (m *Model) onFormKey(msg tea.KeyPressMsg) tea.Cmd {
 	f := m.form
+	if f.sending {
+		return nil
+	}
+	f.err = ""
 	switch msg.String() {
 	case "esc":
-		m.form = nil
-		m.input.Blur()
-		m.input.SetValue("")
-		m.input.EchoMode = textinput.EchoNormal
+		m.closeForm()
+		return nil
+	case "up":
+		for i := f.at - 1; i >= 0; i-- {
+			if f.steps[i].Skip == nil || !f.steps[i].Skip(f.answers) {
+				f.answers[f.at] = strings.TrimSpace(m.input.Value())
+				f.at, f.line = i, ""
+				f.gen++
+				return m.showStep()
+			}
+		}
 		return nil
 	case "enter":
-		s := f.Steps[f.step]
 		answer := strings.TrimSpace(m.input.Value())
-		if answer == "" && len(s.Choices) > 0 {
-			answer = cmp.Or(s.Default, s.Choices[0])
+		if refuse := f.steps[f.at].Refuse; refuse != nil {
+			if why := refuse(answer); why != "" {
+				f.err = why
+				return nil
+			}
 		}
-		switch {
-		case answer == "":
-			m.message = s.Label + " is required"
-			return nil
-		case len(s.Choices) > 0 && !slices.Contains(s.Choices, answer):
-			m.message = fmt.Sprintf("%s: choose one of %s", s.Label, strings.Join(s.Choices, ", "))
-			return nil
-		}
-		f.answers[s.Key] = answer
-		f.step++
-		return m.askNext()
+		f.answers[f.at] = answer
+		return m.nextStep()
 	}
 	var cmd tea.Cmd
 	m.input, cmd = m.input.Update(msg)
 	return cmd
 }
 
-// formText is what the form shows in place of the footer: the note of the step, the last refusal and the question.
+// nextStep moves to the next step that applies, and sends the form after the last.
+func (m *Model) nextStep() tea.Cmd {
+	f := m.form
+	answered := f.at
+	f.gen++
+	gen, project, answers := f.gen, m.project, slices.Clone(f.answers)
+	check := func() tea.Msg { return checkMsg{gen, f.Check(context.Background(), project, answers, answered)} }
+
+	for i := f.at + 1; i < len(f.steps); i++ {
+		if f.steps[i].Skip != nil && f.steps[i].Skip(f.answers) {
+			f.answers[i] = ""
+			continue
+		}
+		f.at = i
+		return tea.Batch(m.showStep(), check)
+	}
+	f.sending = true
+	row := f.row
+	return func() tea.Msg {
+		report, err := f.Submit(context.Background(), project, row, answers)
+		return submitMsg{report, err}
+	}
+}
+
+func (m *Model) onCheck(msg checkMsg) {
+	if m.form != nil && msg.gen == m.form.gen {
+		m.form.line = msg.line
+	}
+}
+
+func (m *Model) onSubmit(msg submitMsg) {
+	f := m.form
+	f.sending = false
+	if msg.err != nil {
+		f.err = msg.err.Error()
+		return
+	}
+	done := "updated"
+	if f.row == nil {
+		done = "created"
+	}
+	m.message = fmt.Sprintf("Done: %s %s", done, f.Noun)
+	m.screen.lastAttempt = time.Time{}
+	m.closeForm()
+	if msg.report != "" {
+		m.showText(done+" "+f.Noun, msg.report)
+	}
+}
+
+// formText is the question of the open form, the answers' check and the keys.
 func (m *Model) formText() string {
 	f := m.form
-	var lines []string
-	if note := f.Steps[f.step].Note; note != nil {
-		lines = append(lines, note(f.answers))
+	title := "New " + f.Noun
+	if f.row != nil {
+		title = "Edit " + f.Noun
 	}
-	if m.message != "" {
-		lines = append(lines, m.message)
+	lines := []string{
+		bold.Render(fmt.Sprintf("%s (%d of %d)", title, f.at+1, len(f.steps))) + "  " + faint.Render("enter: next  up: back  esc: cancel"),
+		f.steps[f.at].Prompt,
+		m.input.View(),
 	}
-	return strings.Join(append(lines, m.input.View()), "\n")
+	if f.line != "" {
+		lines = append(lines, f.line)
+	}
+	if f.err != "" {
+		lines = append(lines, "Error: "+f.err)
+	}
+	return strings.Join(lines, "\n")
 }

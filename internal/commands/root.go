@@ -20,4 +20,5 @@ func Register(root *cobra.Command) {
 	root.AddCommand(NewActivityCommand())
 	root.AddCommand(NewAccountCommand())
 	root.AddCommand(NewTokenCommand())
+	root.AddCommand(NewPermissionCommand())
 }

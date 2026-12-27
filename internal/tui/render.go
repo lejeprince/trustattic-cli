@@ -36,9 +36,10 @@ const help = ` :       go to a screen, such as :projects
  s, S    sort by the next column, reverse the order
  Esc     back, or clear the filter
  r, p    run or restore, pause or resume the row
+ n, e    new, edit the schedule under the row
  c       check a connection
- n, e    new connection, edit the connection
- ctrl+d  delete the row
+ n, e    new item, edit the row (invite on members, leave on members: i, l)
+ ctrl+d  delete, remove or revoke the row
  ?       this help
  :q      quit (ctrl+c too)`
 
@@ -51,6 +52,11 @@ func clean(s string) string {
 		}
 		return r
 	}, s)
+}
+
+// rowName is what a person types to confirm an action on the row: its name, or its account's name, or its account's email.
+func rowName(r Row) string {
+	return cmp.Or(text(r["name"]), text(lookup(r, "account.name")), text(lookup(r, "account.email")))
 }
 
 // text is a field of a row as one line of cleaned text.
@@ -229,6 +235,9 @@ func (m *Model) frame() string {
 	var title string
 	var body []string
 	footer := faint.Render(" <esc> back  <up/down> scroll")
+	if m.copy != "" {
+		footer = faint.Render(" <c> copy  <esc> back  <up/down> scroll")
+	}
 	if m.mode == modeText {
 		title = " " + bold.Render(m.textTitle)
 		body = strings.Split(m.viewport.View(), "\n")
@@ -258,13 +267,16 @@ func (m *Model) frame() string {
 		}
 		var keys strings.Builder
 		for _, ra := range s.view.Actions {
-			if (!ra.Changes || !cli.ReadOnly()) && m.offered(ra.Action) && s.cursor < len(rows) && ra.why(rows[s.cursor]) == "" {
+			if row, hasRow := m.rowFor(ra); hasRow && (!ra.Changes || !cli.ReadOnly()) && m.offered(ra) && ra.why(row) == "" {
 				keys.WriteString("<" + ra.Key + "> " + ra.Label + "  ")
 			}
 		}
-		for _, fa := range s.view.Forms {
-			if !cli.ReadOnly() && m.offered(fa.Action) && (!fa.OnRow || s.cursor < len(rows)) {
-				keys.WriteString("<" + fa.Key + "> " + fa.Label + "  ")
+		if form := s.view.Form; form != nil && !cli.ReadOnly() {
+			if m.permitted(form.Create) {
+				keys.WriteString("<n> new  ")
+			}
+			if m.permitted(form.Update) && s.cursor < len(rows) {
+				keys.WriteString("<e> edit  ")
 			}
 		}
 		footer = faint.Render(" " + keys.String() + "<enter> open  <d> details  <y> yaml  </> filter  <:> go to  <s> sort  <?> help")

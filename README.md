@@ -71,11 +71,24 @@ Every read is a `list` or a `get`:
 | `restore list`, `restore get <id>` | `--backup-id`, `--restored-resource-id`, `--original-resource-id`, `--status` |
 | `activity list` | `--project-id`, `--account-id`, `--token-id`, `--action`, `--kind`, `--from`, `--to` |
 | `account list`, `token list` | `--type` (account), `--account-id` (token) |
+| `permission list` | |
 
 Commands of a project take `--project`, or use the one set with `trustattic use`.
 A filter is the API's own and can be repeated (`--status AVAILABLE --status FAILED`); `backup list --status` takes one value, as the API does.
 A list returns every page, and `get <id>` of a connection, resource, schedule, backup or restore reads the whole list to find the item. Schedule history and tokens are not paged by the API
 and are shown whole.
+
+## Schedules
+
+```bash
+trustattic schedule create --name nightly --preset daily --tag env:prod \
+  --backup-type database=db_snapshot --retention-days 30 --retention-amount 7
+trustattic schedule create --all-resources --preset weekly --backup-type disk=snapshot --yes
+trustattic schedule update <id> --region europe-west --retention-days 60
+trustattic schedule update <id> --file patch.yaml
+```
+
+Resources are chosen with `--connection`, `--region`, `--provider-region`, `--resource-type`, `--tag` and `--resource-id`, each repeatable. A schedule that chooses nothing is refused: `--all-resources` says that it is meant to back up the whole project, and asks first. The frequency is `--preset hourly|daily|weekly|monthly` or `--cron`, in UTC, and the question shows the next three runs. `--file` (a path, or `-`) takes JSON or YAML in place of the flags; on `update` it is a merge patch, so what it leaves out stays and `null` removes a field. An update sends back every field the CLI does not know, and a paused schedule is not edited: `trustattic schedule resume <id>` first. In the app, `n` makes a schedule and `e` edits the one under the cursor.
 
 `-o table|json|yaml` picks the output: a table on a terminal, JSON when piped.
 In a table, control characters from the API are removed; JSON and YAML keep the
@@ -92,6 +105,23 @@ Actions on what exists:
 | `schedule pause <id>`, `schedule delete <id>` | yes |
 | `schedule resume <id>` | no |
 | `backup restore <id> [--advanced field=value]` | yes |
+| `member remove <account-id>` | yes: type the name |
+| `member leave` | yes |
+| `token revoke <id>` | yes: type the name |
+
+Projects, members, accounts and tokens:
+
+| Command | What it sends |
+|---|---|
+| `project create <name> [--logo-url]` | warns when a service account signs in: it becomes the project's only manager |
+| `project update [project] [--name] [--logo-url]` | only the fields given |
+| `member invite <email> --permission <name>...` | `member set <account-id> --permission <name>...` replaces them |
+| `account create <name> --scope <slug>=<permission>,<permission>...` | a service account, with its permissions per project |
+| `account update [account-id] [--name] [--email] [--scope ...]` | your own profile by default; a scope with no permissions clears that project |
+| `token create --expire-at <2027-01-31 or RFC 3339> [--name] [--account-id]` | the key is in the answer and never again |
+
+`permission list` shows the names a permission can have. Leaving a project needs `project/manage`, as the API says.
+In the app, `n` makes a new item, `e` edits the row, `i` invites and `l` leaves on the members screen, and `ctrl+d` removes a member or revokes a token; a new token's key is shown once, and `c` copies it.
 
 An action that asks needs `--yes`, or an answer at a terminal; without either it exits with `2`.
 `--readonly` (or `TRUSTATTIC_READONLY=1`; any value that is not clearly off, such as `0` or `false`, turns it on) stops every change before a request is sent. `connection check` still runs: it reads the credentials and changes nothing you configured.

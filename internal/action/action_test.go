@@ -18,16 +18,7 @@ var skipped = map[string]string{
 	"AccountPutObtain":  "never: the UI server's own sign-in call",
 	"BackupRestoreGet":  "never: restore get reads the restore list, this call also needs the backup id",
 
-	"AccountPost":         "v0.3: create a service account",
-	"AccountPut":          "v0.3: update a service account",
-	"AccountTokensPost":   "v0.3: create a token",
-	"AccountTokensDelete": "v0.3: revoke a token",
-	"CommonPermissions":   "v0.3: permission names for the member screens",
-	"ProjectAccountPut":   "v0.3: change a member's permissions",
-	"ProjectInvitePost":   "v0.3: invite a member",
-	"ProjectPost":         "v0.3: create a project",
-	"ProjectPut":          "v0.3: update a project",
-	"SchedulePost":        "v0.3: create a schedule",
+	"CommonExternalTypes": "v0.3: provider, region and type lists for the forms",
 
 	"BackupCopyGet":   "v1.0: list the copies of a backup",
 	"BackupCopyPost":  "v1.0: copy a backup",
@@ -113,7 +104,20 @@ func TestWriteActions_ConfirmationAsDesigned(t *testing.T) {
 		"schedule.pause":     {action.ConfirmYes, "schedule/manage"},
 		"schedule.resume":    {action.ConfirmNone, "schedule/manage"},
 		"schedule.delete":    {action.ConfirmYes, "schedule/manage"},
+		"schedule.create":    {action.ConfirmYes, "schedule/manage"},
+		"schedule.update":    {action.ConfirmYes, "schedule/manage"},
 		"backup.restore":     {action.ConfirmYes, action.ProjectManage},
+		"project.create":     {action.ConfirmNone, ""},
+		"project.update":     {action.ConfirmNone, ""},
+		"member.invite":      {action.ConfirmNone, action.ProjectManage},
+		"member.set":         {action.ConfirmNone, action.ProjectManage},
+		"member.remove":      {action.ConfirmType, action.ProjectManage},
+		"member.leave":       {action.ConfirmYes, action.ProjectManage},
+		"account.create":     {action.ConfirmNone, ""},
+		"account.update":     {action.ConfirmNone, ""},
+		"token.create":       {action.ConfirmNone, ""},
+		"token.revoke":       {action.ConfirmType, ""},
+		"permission.list":    {action.ConfirmNone, ""},
 	} {
 		i := slices.IndexFunc(action.All, func(a action.Action) bool { return a.ID == id })
 		require.GreaterOrEqual(t, i, 0, "no action %s", id)

@@ -44,6 +44,7 @@ type headerMsg struct {
 	account     string
 	permissions string
 	granted     []string
+	service     bool
 }
 
 // stage is what a pending action waits for.
@@ -56,6 +57,8 @@ const (
 	stageName
 	// stageFields waits for the advanced fields typed out.
 	stageFields
+	// stageForm waits for the answer to the next field of the form.
+	stageForm
 )
 
 // pending is an action that waits for the person's answer.
@@ -65,6 +68,12 @@ type pending struct {
 	stage stage
 	// note is what happened before, shown above the question.
 	note string
+	// answers are the fields of the form answered so far.
+	answers []string
+	// retry is set when the last answer was empty and the field is required.
+	retry bool
+	// edit opens the form of the screen on the row once the action is done.
+	edit bool
 }
 
 // actionMsg is the end of an action: its report, or the error.
@@ -73,6 +82,7 @@ type actionMsg struct {
 	row    Row
 	report string
 	err    error
+	edit   bool
 }
 
 type savedMsg struct{ err error }
@@ -124,10 +134,12 @@ type Model struct {
 	permissions string
 	// granted is the permissions of the person in the project; an action that needs another is not offered.
 	granted []string
+	// service is set when the signed-in account is a service account.
+	service bool
 	// pending is the action that waits for the person's answer.
 	pending *pending
-	// form is the form that waits for the person's answer.
-	form *asking
+	// form is the form that is open.
+	form *formState
 
 	screen screen
 	// back is the screens Enter came down from, the last one first to go back to.
@@ -137,7 +149,9 @@ type Model struct {
 
 	mode      mode
 	textTitle string
-	viewport  viewport.Model
+	// copy is the secret the text view shows once; c copies it.
+	copy     string
+	viewport viewport.Model
 
 	// promptKind is ':' or '/' while the prompt is open, else 0.
 	promptKind rune
@@ -187,7 +201,7 @@ func (m *Model) loadHeader() tea.Cmd {
 		if err != nil {
 			return headerMsg{account: "unknown account", permissions: "unknown"}
 		}
-		msg := headerMsg{account: cmp.Or(person.Account.Email, person.Account.Name)}
+		msg := headerMsg{account: cmp.Or(person.Account.Email, person.Account.Name), service: person.Account.Type == "SERVICE_ACCOUNT"}
 		if project == "" {
 			return msg
 		}
@@ -270,20 +284,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.viewport.SetHeight(max(1, msg.Height-3))
 		m.input.SetWidth(max(1, msg.Width-3))
 	case headerMsg:
-		m.account, m.permissions, m.granted = msg.account, msg.permissions, msg.granted
+		m.account, m.permissions, m.granted, m.service = msg.account, msg.permissions, msg.granted, msg.service
 	case tickMsg:
 		cmd = tick()
 		if !m.screen.fetching && m.promptKind == 0 && m.pending == nil && m.form == nil && time.Since(m.screen.lastAttempt) >= m.interval() {
 			cmd = tea.Batch(cmd, m.fetch(false))
 		}
-	case formMsg:
-		m.message = ""
-		if msg.err != nil {
-			m.message = msg.err.Error()
-			break
-		}
-		m.form = &asking{Form: msg.form, answers: map[string]string{}}
-		cmd = m.askNext()
 	case savedMsg:
 		if msg.err != nil {
 			m.message = "could not remember the project: " + msg.err.Error()
@@ -292,8 +298,17 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = m.onPage(msg)
 	case actionMsg:
 		cmd = m.onAction(msg)
+	case checkMsg:
+		m.onCheck(msg)
+	case submitMsg:
+		m.onSubmit(msg)
 	case tea.KeyPressMsg:
 		cmd = m.onKey(msg)
+	case tea.PasteMsg:
+		if m.form != nil && !m.form.sending {
+			m.form.err = ""
+			m.input, cmd = m.input.Update(msg)
+		}
 	}
 
 	// Keep the cursor on a row and the rows around it on screen.
@@ -354,11 +369,15 @@ func (m *Model) onKey(msg tea.KeyPressMsg) tea.Cmd {
 		return m.onPromptKey(msg)
 	}
 	if m.mode == modeText {
-		if key == "esc" {
-			m.mode = modeList
-			return nil
+		switch {
+		case key == "esc":
+			m.mode, m.copy = modeList, ""
+		case key == "c" && m.copy != "":
+			m.message = "copied to the clipboard"
+			return tea.SetClipboard(m.copy)
+		default:
+			m.viewport, _ = m.viewport.Update(msg)
 		}
-		m.viewport, _ = m.viewport.Update(msg)
 		return nil
 	}
 
@@ -366,7 +385,7 @@ func (m *Model) onKey(msg tea.KeyPressMsg) tea.Cmd {
 	if cmd, ok := m.onActionKey(key); ok {
 		return cmd
 	}
-	if cmd, ok := m.onFormActionKey(key); ok {
+	if cmd, ok := m.onOpenKey(key); ok {
 		return cmd
 	}
 	switch key {
@@ -453,28 +472,51 @@ func (ra RowAction) why(r Row) string {
 	return ra.Unavailable(r)
 }
 
-// offered tells whether the person has the permission the action needs.
-func (m *Model) offered(act action.Action) bool {
-	return act.Permission == "" || slices.Contains(m.granted, act.Permission)
+// permitted tells whether the person has the permission the action needs.
+func (m *Model) permitted(a action.Action) bool {
+	return a.Permission == "" || slices.Contains(m.granted, a.Permission)
 }
+
+// rowFor is the row an action works on: the one under the cursor, or for a Create action the scope and the filters the screen shows; false when there is none.
+func (m *Model) rowFor(ra RowAction) (Row, bool) {
+	if ra.Create {
+		row := Row{}
+		for k, v := range m.screen.scope {
+			row[k] = v
+		}
+		for k, v := range m.screen.filters {
+			row[k] = v
+		}
+		return row, true
+	}
+	rows := m.visible()
+	if m.screen.cursor >= len(rows) {
+		return nil, false
+	}
+	return rows[m.screen.cursor], true
+}
+
+// offered tells whether the person has the permission the row action needs.
+func (m *Model) offered(ra RowAction) bool { return m.permitted(ra.Action) }
 
 // onActionKey handles a key that an action of the screen is on; ok is false when none is.
 func (m *Model) onActionKey(key string) (cmd tea.Cmd, ok bool) {
-	rows := m.visible()
 	var why string
 	for _, ra := range m.screen.view.Actions {
-		switch {
-		case ra.Key != key:
+		if ra.Key != key {
 			continue
-		case m.screen.cursor >= len(rows):
+		}
+		row, hasRow := m.rowFor(ra)
+		switch {
+		case !hasRow:
 			return nil, true
 		case ra.Changes && cli.ReadOnly():
 			why = "read-only mode: nothing can be changed"
-		case !m.offered(ra.Action):
+		case !m.offered(ra):
 			why = "needs permission " + ra.Action.Permission
 		default:
-			if why = ra.why(rows[m.screen.cursor]); why == "" {
-				return m.ask(ra, rows[m.screen.cursor], ""), true
+			if why = ra.why(row); why == "" {
+				return m.ask(ra, row, ""), true
 			}
 		}
 		ok = true
@@ -486,18 +528,37 @@ func (m *Model) onActionKey(key string) (cmd tea.Cmd, ok bool) {
 // ask starts the confirmation the action needs; an action that needs none runs.
 func (m *Model) ask(ra RowAction, row Row, note string) tea.Cmd {
 	p := &pending{act: ra, row: row, note: note}
+	if m.service {
+		p.note = strings.TrimSpace(note + " " + ra.Action.ServiceWarning)
+	}
+	if len(ra.Form) > 0 {
+		p.stage = stageForm
+		m.pending = p
+		return m.askField(p)
+	}
 	switch ra.Action.Confirm {
 	case action.ConfirmNone:
 		return m.run(p)
 	case action.ConfirmType:
 		p.stage = stageName
-		m.input.Prompt = fmt.Sprintf("Type %q to confirm: ", text(row["name"]))
+		m.input.Prompt = fmt.Sprintf("Type %q to confirm: ", rowName(row))
 		m.input.SetValue("")
 		m.pending = p
 		return m.input.Focus()
 	}
 	m.pending = p
 	return nil
+}
+
+// askField puts the next question of the form to the input.
+func (m *Model) askField(p *pending) tea.Cmd {
+	field := p.act.Form[len(p.answers)]
+	m.input.Prompt = field.Prompt
+	m.input.SetValue("")
+	if field.Initial != nil {
+		m.input.SetValue(field.Initial(p.row))
+	}
+	return m.input.Focus()
 }
 
 // run sends the action. The key was the confirmation; writes are never repeated.
@@ -507,7 +568,7 @@ func (m *Model) run(p *pending, fields ...string) tea.Cmd {
 	project := m.project
 	return func() tea.Msg {
 		report, err := p.act.Run(context.Background(), project, p.row, fields)
-		return actionMsg{act: p.act, row: p.row, report: report, err: err}
+		return actionMsg{act: p.act, row: p.row, report: report, err: err, edit: p.edit}
 	}
 }
 
@@ -540,8 +601,20 @@ func (m *Model) onPendingKey(msg tea.KeyPressMsg) tea.Cmd {
 	}
 
 	typed := strings.TrimSpace(m.input.Value())
+	if p.stage == stageForm {
+		if typed == "" && p.act.Form[len(p.answers)].Required {
+			p.retry = true
+			return nil
+		}
+		p.retry = false
+		p.answers = append(p.answers, typed)
+		if len(p.answers) < len(p.act.Form) {
+			return m.askField(p)
+		}
+		return m.run(p, p.answers...)
+	}
 	if p.stage == stageName {
-		if typed != text(p.row["name"]) {
+		if typed != rowName(p.row) {
 			m.pending = nil
 			m.input.Blur()
 			m.message = "not confirmed, nothing was changed"
@@ -565,6 +638,11 @@ func (m *Model) onAction(msg actionMsg) tea.Cmd {
 	switch {
 	case msg.err != nil:
 		m.message = msg.err.Error()
+	case msg.report != "" && msg.act.Copy:
+		m.showText(msg.act.Label+" "+msg.act.Noun+": shown once, copy it now", msg.report)
+		m.copy = msg.report
+	case msg.edit:
+		return m.openForm(msg.row)
 	case msg.report != "":
 		m.showText(msg.act.Label+" "+msg.act.Noun, msg.report)
 	default:
@@ -576,8 +654,19 @@ func (m *Model) onAction(msg actionMsg) tea.Cmd {
 // pendingText is the question the pending action asks, and its choices or the input for the answer.
 func (m *Model) pendingText() string {
 	p := m.pending
-	subject := cmp.Or(text(p.row["name"]), text(p.row["id"]))
-	out := fmt.Sprintf("%s %s %s %q? %s", p.note, strings.ToUpper(p.act.Label[:1])+p.act.Label[1:], p.act.Noun, subject, p.act.Action.Warning)
+	label := strings.ToUpper(p.act.Label[:1]) + p.act.Label[1:]
+	if p.stage == stageForm {
+		out := p.note + " " + label + " " + p.act.Noun + ". " + p.act.Action.Warning
+		if p.retry {
+			out += " A value is needed."
+		}
+		return strings.TrimSpace(out) + "\n" + m.input.View()
+	}
+	subject := cmp.Or(rowName(p.row), text(p.row["id"]))
+	if subject != "" {
+		subject = fmt.Sprintf(" %q", subject)
+	}
+	out := fmt.Sprintf("%s %s %s%s? %s", p.note, label, p.act.Noun, subject, p.act.Action.Warning)
 	if p.stage != stageAsk {
 		return strings.TrimSpace(out) + "\n" + m.input.View()
 	}
