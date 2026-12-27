@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -59,6 +60,8 @@ const (
 	stageFields
 	// stageForm waits for the answer to the next field of the form.
 	stageForm
+	// stageCount waits for the number of rows typed out.
+	stageCount
 )
 
 // pending is an action that waits for the person's answer.
@@ -72,8 +75,10 @@ type pending struct {
 	answers []string
 	// retry is set when the last answer was empty and the field is required.
 	retry bool
-	// edit opens the form of the screen on the row once the action is done.
-	edit bool
+	// bulk is the rows of an action on several rows, each with the action that fits it.
+	bulk []bulkRow
+	// closeText closes the text view the question is about once it is answered.
+	closeText bool
 }
 
 // actionMsg is the end of an action: its report, or the error.
@@ -82,7 +87,6 @@ type actionMsg struct {
 	row    Row
 	report string
 	err    error
-	edit   bool
 }
 
 type savedMsg struct{ err error }
@@ -116,6 +120,8 @@ type screen struct {
 	// sortCol is the column sorted by, -1 for the API's own order.
 	sortCol int
 	desc    bool
+	// selected is the keys of the rows Space selected.
+	selected map[string]bool
 }
 
 // entry is a screen to go back to, and the project it was in.
@@ -140,6 +146,8 @@ type Model struct {
 	pending *pending
 	// form is the form that is open.
 	form *formState
+	// editing is the document that is open in the editor.
+	editing *editState
 
 	screen screen
 	// back is the screens Enter came down from, the last one first to go back to.
@@ -302,6 +310,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.onCheck(msg)
 	case submitMsg:
 		m.onSubmit(msg)
+	case editReadMsg:
+		cmd = m.onEditRead(msg)
+	case editorDoneMsg:
+		m.onEditorDone(msg)
+	case bulkMsg:
+		m.onBulk(msg)
 	case tea.KeyPressMsg:
 		cmd = m.onKey(msg)
 	case tea.PasteMsg:
@@ -385,6 +399,9 @@ func (m *Model) onKey(msg tea.KeyPressMsg) tea.Cmd {
 	if cmd, ok := m.onActionKey(key); ok {
 		return cmd
 	}
+	if cmd, ok := m.onEditKey(key); ok {
+		return cmd
+	}
 	if cmd, ok := m.onOpenKey(key); ok {
 		return cmd
 	}
@@ -396,6 +413,8 @@ func (m *Model) onKey(msg tea.KeyPressMsg) tea.Cmd {
 		return m.input.Focus()
 	case "esc":
 		switch {
+		case len(s.selected) > 0:
+			s.selected = nil
 		case len(s.filters) > 0:
 			s.text, s.filters = "", nil
 			return m.reload()
@@ -419,6 +438,20 @@ func (m *Model) onKey(msg tea.KeyPressMsg) tea.Cmd {
 			explain = s.view.Explain(rows[s.cursor])
 		}
 		m.showText("Details", details(rows[s.cursor], explain))
+	case " ", "space":
+		if s.cursor < len(rows) {
+			id := m.rowKey(rows[s.cursor])
+			if s.selected[id] {
+				delete(s.selected, id)
+			} else {
+				if s.selected == nil {
+					s.selected = map[string]bool{}
+				}
+				s.selected[id] = true
+			}
+			s.cursor++
+			return m.loadMoreNearTheEnd()
+		}
 	case "y":
 		if s.cursor < len(rows) {
 			out, err := yaml.Marshal(rows[s.cursor])
@@ -426,11 +459,7 @@ func (m *Model) onKey(msg tea.KeyPressMsg) tea.Cmd {
 				m.message = "YAML failed: " + err.Error()
 				return nil
 			}
-			lines := strings.Split(string(out), "\n")
-			for i := range lines {
-				lines[i] = clean(lines[i])
-			}
-			m.showText("YAML", strings.Join(lines, "\n"))
+			m.showText("YAML", cleanLines(string(out)))
 		}
 	case "?":
 		m.showText("Keys", help)
@@ -504,6 +533,11 @@ func (m *Model) offered(ra RowAction) bool { return m.permitted(ra.Action) }
 
 // onActionKey handles a key that an action of the screen is on; ok is false when none is.
 func (m *Model) onActionKey(key string) (cmd tea.Cmd, ok bool) {
+	if rows := m.selectedRows(); len(rows) > 0 {
+		if cmd, ok := m.onBulkKey(key, rows); ok {
+			return cmd, true
+		}
+	}
 	var why string
 	for _, ra := range m.screen.view.Actions {
 		if ra.Key != key {
@@ -566,23 +600,25 @@ func (m *Model) askField(p *pending) tea.Cmd {
 
 // run sends the action. The key was the confirmation; writes are never repeated.
 func (m *Model) run(p *pending, fields ...string) tea.Cmd {
-	m.pending = nil
-	m.input.Blur()
+	m.clearPending()
 	project := m.project
 	return func() tea.Msg {
 		report, err := p.act.Run(context.Background(), project, p.row, fields)
-		return actionMsg{act: p.act, row: p.row, report: report, err: err, edit: p.edit}
+		return actionMsg{act: p.act, row: p.row, report: report, err: err}
 	}
 }
 
 func (m *Model) onPendingKey(msg tea.KeyPressMsg) tea.Cmd {
 	p, key := m.pending, msg.String()
 	if key == "esc" {
-		m.pending = nil
-		m.input.Blur()
+		m.clearPending()
 		return nil
 	}
 	if p.stage == stageAsk {
+		if m.mode == modeText && slices.Contains([]string{"up", "down", "pgup", "pgdown"}, key) {
+			m.viewport, _ = m.viewport.Update(msg)
+			return nil
+		}
 		switch strings.ToLower(key) {
 		case "y":
 			return m.run(p, p.answers...)
@@ -594,7 +630,7 @@ func (m *Model) onPendingKey(msg tea.KeyPressMsg) tea.Cmd {
 				return m.input.Focus()
 			}
 		}
-		m.pending = nil
+		m.clearPending()
 		return nil
 	}
 	if key != "enter" {
@@ -604,6 +640,14 @@ func (m *Model) onPendingKey(msg tea.KeyPressMsg) tea.Cmd {
 	}
 
 	typed := strings.TrimSpace(m.input.Value())
+	if p.stage == stageCount {
+		if typed != strconv.Itoa(len(p.bulk)) {
+			m.clearPending()
+			m.message = "not confirmed, nothing was changed"
+			return nil
+		}
+		return m.runBulk(p)
+	}
 	if p.stage == stageForm {
 		if typed == "" && p.act.Form[len(p.answers)].Required {
 			p.retry = true
@@ -623,8 +667,7 @@ func (m *Model) onPendingKey(msg tea.KeyPressMsg) tea.Cmd {
 	}
 	if p.stage == stageName {
 		if typed != rowName(p.row) {
-			m.pending = nil
-			m.input.Blur()
+			m.clearPending()
 			m.message = "not confirmed, nothing was changed"
 			return nil
 		}
@@ -649,8 +692,6 @@ func (m *Model) onAction(msg actionMsg) tea.Cmd {
 	case msg.report != "" && msg.act.Copy:
 		m.showText(msg.act.Label+" "+msg.act.Noun+": shown once, copy it now", msg.report)
 		m.copy = msg.report
-	case msg.edit:
-		return m.openForm(msg.row)
 	case msg.report != "":
 		m.showText(msg.act.Label+" "+msg.act.Noun, msg.report)
 	default:
@@ -668,6 +709,10 @@ func (m *Model) pendingText() string {
 		if p.retry {
 			out += " A value is needed."
 		}
+		return strings.TrimSpace(out) + "\n" + m.input.View()
+	}
+	if p.stage == stageCount {
+		out := fmt.Sprintf("%s %s %d %ss? %s", p.note, label, len(p.bulk), p.act.Noun, p.act.Action.Warning)
 		return strings.TrimSpace(out) + "\n" + m.input.View()
 	}
 	subject := cmp.Or(rowName(p.row), text(p.row["id"]))

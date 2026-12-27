@@ -36,6 +36,8 @@ type Column struct {
 	ProviderID bool
 	// NoSort is set where the API does not sort by Key.
 	NoSort bool
+	// Wide is set for the column that holds the text of the row: it is not cut at 40 characters.
+	Wide bool
 }
 
 // Query is what one request for a page asks.
@@ -115,6 +117,8 @@ type View struct {
 	Open func(r Row) Target
 	// Form is the form that n opens empty and e opens on the row; nil when the screen has none.
 	Form *Form
+	// Edit is what e does on the row, as a YAML document in $EDITOR; nil when e is the form's or nothing.
+	Edit *YAMLEdit
 	// Explain gives lines for the details of a row: a new line, or the text of a field of the row.
 	Explain func(r Row) map[string]string
 }

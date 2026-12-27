@@ -56,6 +56,7 @@ trustattic backup list --status AVAILABLE --backup-type disk
 trustattic resource list --provider-kind aws --tag env:prod
 trustattic schedule history <schedule-id>
 trustattic backup get <backup-id> -o yaml
+trustattic overview                              # is the project protected?
 ```
 
 Every read is a `list` or a `get`:
@@ -71,6 +72,7 @@ Every read is a `list` or a `get`:
 | `restore list`, `restore get <id>` | `--backup-id`, `--restored-resource-id`, `--original-resource-id`, `--status` |
 | `copy list <backup-id>` | |
 | `notification list` | |
+| `overview` | |
 | `activity list` | `--project-id`, `--account-id`, `--token-id`, `--action`, `--kind`, `--from`, `--to` |
 | `account list`, `token list` | `--type` (account), `--account-id` (token) |
 | `permission list` | |
@@ -90,7 +92,7 @@ trustattic schedule update <id> --region europe-west --retention-days 60
 trustattic schedule update <id> --file patch.yaml
 ```
 
-Resources are chosen with `--connection`, `--region`, `--provider-region`, `--resource-type`, `--tag` and `--resource-id`, each repeatable. A schedule that chooses nothing is refused: `--all-resources` says that it is meant to back up the whole project, and asks first. The frequency is `--preset hourly|daily|weekly|monthly` or `--cron`, in UTC, and the question shows the next three runs. `--file` (a path, or `-`) takes JSON or YAML in place of the flags; on `update` it is a merge patch, so what it leaves out stays and `null` removes a field. An update sends back every field the CLI does not know, and a paused schedule is not edited: `trustattic schedule resume <id>` first. In the app, `n` makes a schedule and `e` edits the one under the cursor.
+Resources are chosen with `--connection`, `--region`, `--provider-region`, `--resource-type`, `--tag` and `--resource-id`, each repeatable. A schedule that chooses nothing is refused: `--all-resources` says that it is meant to back up the whole project, and asks first. The frequency is `--preset hourly|daily|weekly|monthly` or `--cron`, in UTC, and the question shows the next three runs. `--file` (a path, or `-`) takes JSON or YAML in place of the flags; on `update` it is a merge patch, so what it leaves out stays and `null` removes a field. An update sends back every field the CLI does not know, and a paused schedule is not edited: `trustattic schedule resume <id>` first. In the app, `n` makes a schedule, and `e` opens the one under the cursor as YAML in `$EDITOR`: it shows the difference, asks, reads the schedule again, and sends nothing when it changed in the meantime.
 
 `-o table|json|yaml` picks the output: a table on a terminal, JSON when piped.
 In a table, control characters from the API are removed; JSON and YAML keep the
@@ -130,6 +132,8 @@ An action that asks needs `--yes`, or an answer at a terminal; without either it
 `--readonly` (or `TRUSTATTIC_READONLY=1`; any value that is not clearly off, such as `0` or `false`, turns it on) stops every change before a request is sent. `connection check` still runs: it reads the credentials and changes nothing you configured.
 A write that times out says the result is unknown: look at the list before you try again.
 In the app, `c` on a backup asks for the bucket, warns about the cost and asks yes or no; `:copies` lists the copies of the backup named with `/backup_id=<id>`, and `:notifications` lists the project's problems, where Enter opens the screen of what a notification is about.
+`trustattic overview` and the app's first screen, `:overview`, say whether the project is protected: a connection works, a schedule is enabled and reaches its connections, and no backup failed in the last 24 hours. They also show the open notifications, which do not decide it.
+In the app, `Space` selects rows and an action then works on all of them: it asks you to type their number, runs four at a time, does not stop at an error, and ends with a list of what worked and what failed. `Esc` clears the selection.
 A schedule that has run cannot be deleted; pause it. `--advanced` takes the API's own fields of a restore:
 `name`, `zone`, `volume_type`, `kms_key_id`, `size_gb`, `iops`, `throughput_mibps` (disk) or `network_ref` (database).
 

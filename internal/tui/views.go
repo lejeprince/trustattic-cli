@@ -46,17 +46,17 @@ func accountRowID(r Row) (uuid.UUID, error) {
 // Views is every screen of the app, in the order of the design.
 func Views(api client.ClientWithResponsesInterface) []View {
 	return []View{
-		ProjectsView(api), connectionsView(api), resourcesView(api), schedulesView(api), runsView(api), backupsView(api),
+		ProjectsView(api), overviewView(api), connectionsView(api), resourcesView(api), schedulesView(api), runsView(api), backupsView(api),
 		restoresView(api), copiesView(api), notificationsView(api), activityView(api), membersView(api), accountsView(api), tokensView(api),
 	}
 }
 
-// NewApp builds the app on the connections of the project, or on the projects when none is set.
+// NewApp builds the app on the overview of the project, or on the projects when none is set.
 func NewApp(api client.ClientWithResponsesInterface, project string) *Model {
 	views := Views(api)
 	first := "projects"
 	if project != "" {
-		first = "connections"
+		first = "overview"
 	}
 	i := slices.IndexFunc(views, func(v View) bool { return v.Name == first })
 	return New(api, project, slices.Concat(views[i:], views[:i])...)
@@ -112,7 +112,7 @@ func inProject(fetch func(ctx context.Context, q Query) (Page, error)) func(ctx 
 	}
 }
 
-// ProjectsView lists the projects the account can see. Enter opens one on its connections.
+// ProjectsView lists the projects the account can see. Enter opens one on its overview.
 func ProjectsView(api client.ClientWithResponsesInterface) View {
 	return View{
 		Name:   "projects",
@@ -143,7 +143,42 @@ func ProjectsView(api client.ClientWithResponsesInterface) View {
 		Fetch: func(ctx context.Context, q Query) (Page, error) {
 			return listPage(ctx, q, action.ProjectFetch(api, withFilters(q.Filters)))
 		},
-		Open: func(r Row) Target { return Target{Screen: "connections", Project: text(r["slug"])} },
+		Open: func(r Row) Target { return Target{Screen: "overview", Project: text(r["slug"])} },
+	}
+}
+
+// overviewView sums up whether the open project is protected. Enter opens the screen of a row.
+func overviewView(api client.ClientWithResponsesInterface) View {
+	return View{
+		Name:   "overview",
+		Title:  "Overview",
+		Action: "overview.show",
+		ID:     "area",
+		Columns: []Column{
+			{Title: "AREA", Key: "area", NoSort: true},
+			{Title: "STATE", Key: "state", Status: true, NoSort: true},
+			{Title: "SUMMARY", Key: "summary", NoSort: true, Wide: true},
+		},
+		Fetch: inProject(func(ctx context.Context, q Query) (Page, error) {
+			rows, err := action.Overview(ctx, api, q.Project, time.Now())
+			if err != nil {
+				return Page{}, err
+			}
+			page := Page{Total: len(rows)}
+			for _, r := range rows {
+				page.Rows = append(page.Rows, Row{"area": r.Area, "state": r.State, "summary": r.Summary})
+			}
+			return page, nil
+		}),
+		Open: func(r Row) Target {
+			switch text(r["area"]) {
+			case "connections", "schedules", "notifications":
+				return Target{Screen: text(r["area"])}
+			case "failures":
+				return Target{Screen: "backups", Scope: map[string]string{"status": "FAILED"}}
+			}
+			return Target{}
+		},
 	}
 }
 
@@ -299,7 +334,25 @@ func schedulesView(api client.ClientWithResponsesInterface) View {
 					return "", action.DeleteSchedule(ctx, api, project, id)
 				}},
 		},
-		Form:    scheduleForm(api),
+		Form: scheduleForm(api),
+		Edit: &YAMLEdit{
+			Noun:   "schedule",
+			Action: action.Get("schedule.update"),
+			Read: func(ctx context.Context, project string, r Row) ([]byte, error) {
+				id, err := rowID(r)
+				if err != nil {
+					return nil, err
+				}
+				return action.ReadScheduleForEdit(ctx, api, project, id)
+			},
+			Send: func(ctx context.Context, project string, r Row, original, edited []byte) error {
+				id, err := rowID(r)
+				if err != nil {
+					return err
+				}
+				return action.SendScheduleEdit(ctx, api, project, id, original, edited)
+			},
+		},
 		Filters: []string{"status"},
 		Fetch: inProject(func(ctx context.Context, q Query) (Page, error) {
 			return listPage(ctx, q, action.ScheduleFetch(api, q.Project, client.ScheduleGetParams{}, withFilters(q.Filters)))

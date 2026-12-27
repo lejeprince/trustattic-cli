@@ -1,0 +1,150 @@
+package commands_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/trustattic/trustattic-cli/internal/cli"
+	"github.com/trustattic/trustattic-cli/internal/tui"
+)
+
+type overviewRow struct{ Area, State, Summary string }
+
+func overviewOf(t *testing.T, args ...string) map[string]overviewRow {
+	t.Helper()
+	out, err := execute(t, append([]string{"overview", "--project", "acme", "-o", "json"}, args...)...)
+	require.NoError(t, err)
+	var got struct{ Data []overviewRow }
+	require.NoError(t, json.Unmarshal([]byte(out), &got), out)
+	rows := map[string]overviewRow{}
+	for _, r := range got.Data {
+		rows[r.Area] = r
+	}
+	return rows
+}
+
+func connection(id, status string) string {
+	return fmt.Sprintf(`{"id":%q,"name":"c","provider_kind":"aws","status":%q}`, id, status)
+}
+
+func schedule(id, status string, connections ...string) string {
+	ids := ""
+	for i, c := range connections {
+		if i > 0 {
+			ids += ","
+		}
+		ids += fmt.Sprintf("%q", c)
+	}
+	return fmt.Sprintf(`{"id":%q,"name":"nightly","status":%q,"selector":{"connection_ids":[%s]}}`, id, status, ids)
+}
+
+func failedBackup(age time.Duration) string {
+	return fmt.Sprintf(`{"id":%q,"status":"FAILED","created_at":%q}`, id1, time.Now().Add(-age).UTC().Format(time.RFC3339))
+}
+
+func TestOverview_SumsUpTheProjectFromExistingReads(t *testing.T) {
+	calls := platform(t, map[string]string{
+		"/project/acme/connection":   envelope(connection(id1, "STATUS_OK")),
+		"/project/acme/schedule":     envelope(schedule(id2, "ENABLED", id1)),
+		"/project/acme/backup":       envelope(),
+		"/project/acme/notification": envelope(),
+	})
+
+	rows := overviewOf(t)
+
+	require.Equal(t, "PROTECTED", rows["protection"].State)
+	require.Equal(t, "OK", rows["connections"].State)
+	require.Equal(t, "1 connection: 1 OK, 0 failed", rows["connections"].Summary)
+	require.Equal(t, "1 schedule: 1 enabled, 0 paused", rows["schedules"].Summary)
+	require.Equal(t, "none in the last 24 hours", rows["failures"].Summary)
+	require.Equal(t, "no open notification", rows["notifications"].Summary)
+	var read []string
+	for _, c := range *calls {
+		read = append(read, c.Path)
+		require.NotEmpty(t, c.Token, "every read is signed in")
+	}
+	require.Contains(t, read, "/project/acme/connection")
+	require.Contains(t, read, "/project/acme/schedule")
+	require.Contains(t, read, "/project/acme/backup")
+	require.Contains(t, read, "/project/acme/notification")
+}
+
+func TestOverview_NothingSetUpIsAtRisk(t *testing.T) {
+	platform(t, map[string]string{
+		"/project/acme/connection":   envelope(),
+		"/project/acme/schedule":     envelope(),
+		"/project/acme/backup":       envelope(),
+		"/project/acme/notification": envelope(),
+	})
+
+	rows := overviewOf(t)
+
+	require.Equal(t, "AT RISK", rows["protection"].State)
+	require.Contains(t, rows["protection"].Summary, "no connection")
+	require.Contains(t, rows["protection"].Summary, "no schedule")
+}
+
+func TestOverview_RecentFailuresNoneOneTwo(t *testing.T) {
+	for name, c := range map[string]struct {
+		backups []string
+		said    string
+	}{
+		"none": {nil, "none in the last 24 hours"},
+		"one":  {[]string{failedBackup(time.Hour)}, "1 failed backup in the last 24 hours"},
+		"two":  {[]string{failedBackup(time.Hour), failedBackup(2 * time.Hour)}, "2 failed backups in the last 24 hours"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			calls := platform(t, map[string]string{
+				"/project/acme/connection":   envelope(connection(id1, "STATUS_OK")),
+				"/project/acme/schedule":     envelope(schedule(id2, "ENABLED", id1)),
+				"/project/acme/backup":       envelope(c.backups...),
+				"/project/acme/notification": envelope(),
+			})
+
+			rows := overviewOf(t)
+
+			require.Equal(t, c.said, rows["failures"].Summary)
+			var asked bool
+			for _, call := range *calls {
+				asked = asked || (call.Path == "/project/acme/backup" && call.Query.Get("status") == "FAILED")
+			}
+			require.True(t, asked, "only failed backups are asked for")
+		})
+	}
+}
+
+func TestOverview_CommandAndScreenShowTheSameRows(t *testing.T) {
+	platform(t, map[string]string{
+		"/project/acme/connection":   envelope(connection(id1, "STATUS_FAILED")),
+		"/project/acme/schedule":     envelope(schedule(id2, "ENABLED", id1, id3)),
+		"/project/acme/backup":       envelope(failedBackup(time.Hour)),
+		"/project/acme/notification": envelope(item(id1)),
+	})
+	api, err := cli.NewAPIClient(cli.Config{})
+	require.NoError(t, err)
+	var view tui.View
+	for _, v := range tui.Views(api) {
+		if v.Name == "overview" {
+			view = v
+		}
+	}
+	require.NotEmpty(t, view.Name, "no overview screen")
+
+	page, err := view.Fetch(context.Background(), tui.Query{Project: "acme", Page: 1, PerPage: 100})
+
+	require.NoError(t, err)
+	var fromScreen []overviewRow
+	for _, r := range page.Rows {
+		fromScreen = append(fromScreen, overviewRow{r["area"].(string), r["state"].(string), r["summary"].(string)})
+	}
+	fromCommand := overviewOf(t)
+	require.Len(t, fromScreen, len(fromCommand))
+	for _, r := range fromScreen {
+		require.Equal(t, r, fromCommand[r.Area])
+	}
+}

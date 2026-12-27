@@ -38,10 +38,9 @@ func goTo(m *Model, screen string) {
 	press(m, tea.KeyEnter)
 }
 
-func TestNewApp_OpensOnConnectionsOrProjects(t *testing.T) {
+func TestNewApp_OpensOnOverviewOrProjects(t *testing.T) {
 	m, _ := startApp(t, "shop")
-	require.Contains(t, title(m), "Connections")
-	require.Contains(t, frame(m), "prod-aws")
+	require.Contains(t, title(m), "Overview")
 
 	m, _ = startApp(t, "")
 	require.Contains(t, title(m), "Projects")
@@ -51,6 +50,7 @@ func TestNewApp_OpensOnConnectionsOrProjects(t *testing.T) {
 
 func TestDrill_DownTheDesignOrder(t *testing.T) {
 	m, platform := startApp(t, "shop")
+	goTo(m, "connections")
 
 	press(m, tea.KeyEnter)
 	require.Contains(t, title(m), "Resources")
@@ -72,6 +72,7 @@ func TestDrill_DownTheDesignOrder(t *testing.T) {
 
 func TestDrill_EscGoesBackOneScreenAtATime(t *testing.T) {
 	m, _ := startApp(t, "shop")
+	goTo(m, "connections")
 	press(m, tea.KeyEnter)
 	press(m, tea.KeyEnter)
 	press(m, tea.KeyEnter)
@@ -92,6 +93,7 @@ func TestDrill_EscGoesBackOneScreenAtATime(t *testing.T) {
 
 func TestEsc_ClearsTheFilterBeforeGoingBack(t *testing.T) {
 	m, _ := startApp(t, "shop")
+	goTo(m, "connections")
 	press(m, tea.KeyEnter)
 	typ(m, "/orders")
 	press(m, tea.KeyEnter)
@@ -108,6 +110,7 @@ func TestEsc_ClearsTheFilterBeforeGoingBack(t *testing.T) {
 
 func TestColon_StartsAgain(t *testing.T) {
 	m, _ := startApp(t, "shop")
+	goTo(m, "connections")
 	press(m, tea.KeyEnter)
 	require.Contains(t, title(m), "Resources")
 
@@ -122,7 +125,7 @@ func TestDrill_ProjectSwitchesAndIsRemembered(t *testing.T) {
 	typ(m, "j")
 	press(m, tea.KeyEnter)
 
-	require.Contains(t, title(m), "Connections")
+	require.Contains(t, title(m), "Overview")
 	require.Contains(t, header(m), "project: acme")
 	_, asked := platform.query("/project/acme/connection")
 	require.True(t, asked)
