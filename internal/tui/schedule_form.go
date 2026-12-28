@@ -61,17 +61,17 @@ func scheduleForm(api client.ClientWithResponsesInterface) *Form {
 			}
 			return ""
 		},
-		Submit: func(ctx context.Context, project string, _ Row, answers []string) (string, error) {
+		Submit: func(ctx context.Context, project string, _ Row, answers []string) (Result, error) {
 			fields, err := scheduleFields(answers)
 			if err != nil {
-				return "", err
+				return Result{}, err
 			}
 			patch, err := fields.Patch()
 			if err != nil {
-				return "", err
+				return Result{}, err
 			}
 			_, err = action.CreateSchedule(ctx, api, project, patch)
-			return "", err
+			return Result{}, err
 		},
 	}
 }

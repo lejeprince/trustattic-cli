@@ -95,7 +95,7 @@ func TestActions_DeleteConnectionAsksForTheName(t *testing.T) {
 	require.Equal(t, "/project/shop/connection/"+connID, got[0].Path)
 }
 
-func TestActions_CheckConnectionShowsTheReport(t *testing.T) {
+func TestActions_CheckConnectionOpensItsPage(t *testing.T) {
 	m, platform := startApp(t, "shop")
 	goTo(m, "connections")
 	require.Contains(t, keysOf(m), "<c> Check")
@@ -103,7 +103,7 @@ func TestActions_CheckConnectionShowsTheReport(t *testing.T) {
 	typ(m, "c")
 
 	require.True(t, platform.has("/project/shop/connection/"+connID+"/check", "", ""))
-	require.Contains(t, frame(m), "eu-west-1")
+	require.Contains(t, title(m), "Details(Connections/prod-aws)")
 	require.Empty(t, platform.changes())
 }
 

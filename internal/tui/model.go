@@ -88,13 +88,22 @@ type pending struct {
 	closeText bool
 }
 
+// nextStep is what the message line offers after something was done: v opens it.
+type nextStep struct {
+	// message says what was done; label says what v opens.
+	message, label string
+	open           func(m *Model) tea.Cmd
+}
+
 // actionMsg is the end of an action: its report, or the error.
 type actionMsg struct {
 	project string
-	act     RowAction
-	row     Row
-	report  string
-	err     error
+	// view is the screen the action was started on.
+	view   string
+	act    RowAction
+	row    Row
+	report string
+	err    error
 }
 
 type savedMsg struct{ err error }
@@ -196,6 +205,8 @@ type Model struct {
 	promptKind rune
 	input      textinput.Model
 	message    string
+	// next is what v opens after an action or a save; it ends when another message comes or the screen is left.
+	next *nextStep
 
 	width, height int
 	// compact is set when Ctrl-E asked for the one-line header.
@@ -422,6 +433,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 
+	// Another message takes the place of the offer.
+	if m.message != "" {
+		m.next = nil
+	}
+
 	// Keep the cursor on a row and the rows around it on screen.
 	s := &m.screen
 	s.cursor = max(0, min(s.cursor, len(m.visible())-1))
@@ -554,10 +570,9 @@ func (m *Model) onKey(msg tea.KeyPressMsg) tea.Cmd {
 		if s.cursor >= len(rows) {
 			break
 		}
-		if key == "enter" && s.view.Open != nil {
-			// An empty screen is a row with nothing to open: the details follow.
-			if target := s.view.Open(rows[s.cursor]); target.Screen != "" {
-				target.Name = cmp.Or(rowName(rows[s.cursor]), text(rows[s.cursor]["run_id"]), text(rows[s.cursor]["id"]))
+		// A row that opens nothing shows its details.
+		if key == "enter" {
+			if target, ok := enterTarget(s.view, rows[s.cursor]); ok {
 				return m.open(target)
 			}
 		}
@@ -578,6 +593,10 @@ func (m *Model) onKey(msg tea.KeyPressMsg) tea.Cmd {
 			}
 			s.cursor++
 			return m.loadMoreNearTheEnd()
+		}
+	case "v":
+		if m.next != nil {
+			return m.next.open(m)
 		}
 	case "o":
 		if id := m.connectionOf(); id != "" {
@@ -744,10 +763,10 @@ func (m *Model) askField(p *pending) tea.Cmd {
 // run sends the action. The key was the confirmation; writes are never repeated.
 func (m *Model) run(p *pending, fields ...string) tea.Cmd {
 	m.clearPending()
-	project := m.project
+	project, view := m.project, m.screen.view.Name
 	return func() tea.Msg {
 		report, err := p.act.Run(context.Background(), project, p.row, fields)
-		return actionMsg{project: project, act: p.act, row: p.row, report: report, err: err}
+		return actionMsg{project: project, view: view, act: p.act, row: p.row, report: report, err: err}
 	}
 }
 
@@ -837,9 +856,16 @@ func (m *Model) onAction(msg actionMsg) tea.Cmd {
 			}
 		}
 	}
+	// here is set when the action ended on the screen it started on.
+	here := msg.view == m.screen.view.Name
 	switch {
 	case msg.err != nil:
 		m.message = msg.err.Error()
+	case msg.act.Page && here && m.pageShows(msg.row):
+		// The page on show reads the new state itself.
+		m.message = fmt.Sprintf("Done: %s %s", msg.act.Label, msg.act.Noun)
+	case msg.act.Page && here:
+		return m.openItem(itemRef{view: msg.view, id: text(msg.row["id"])})
 	case msg.report != "" && msg.act.Copy:
 		m.showText(msg.act.Label+" "+msg.act.Noun+": shown once, copy it now", msg.report)
 		m.copy = msg.report
@@ -847,8 +873,32 @@ func (m *Model) onAction(msg actionMsg) tea.Cmd {
 		m.showText(msg.act.Label+" "+msg.act.Noun, msg.report)
 	default:
 		m.message = fmt.Sprintf("Done: %s %s", msg.act.Label, msg.act.Noun)
+		if target, ok := enterTarget(m.screen.view, msg.row); ok && msg.act.Then != "" && here {
+			m.offer(m.message, msg.act.Then, func(m *Model) tea.Cmd { return m.open(target) })
+		}
 	}
 	return nil
+}
+
+// offer makes v open something, and shows it on the message line in place of a message.
+func (m *Model) offer(message, label string, open func(m *Model) tea.Cmd) {
+	m.message, m.next = "", &nextStep{message: message, label: label, open: open}
+}
+
+// pageShows tells whether the details page on show is the one of the row.
+func (m *Model) pageShows(r Row) bool {
+	shown, ok := m.pageRow()
+	return m.screen.panel && ok && text(shown["id"]) == text(r["id"])
+}
+
+// enterTarget is the screen Enter opens on the row, named after it; false when the row opens nothing.
+func enterTarget(v View, r Row) (Target, bool) {
+	if v.Open == nil {
+		return Target{}, false
+	}
+	target := v.Open(r)
+	target.Name = cmp.Or(rowName(r), text(r["run_id"]), text(r["id"]))
+	return target, target.Screen != ""
 }
 
 // pendingText is the question the pending action asks, and its choices or the input for the answer.
@@ -900,6 +950,7 @@ func (m *Model) loadMoreNearTheEnd() tea.Cmd {
 
 // open goes down to the target Enter opens on the row, and keeps the screen it left to go back to.
 func (m *Model) open(target Target) tea.Cmd {
+	m.next = nil
 	m.back = append(m.back, entry{m.screen, m.project})
 	var project tea.Cmd
 	if target.Project != "" {
@@ -912,6 +963,7 @@ func (m *Model) open(target Target) tea.Cmd {
 
 // goBack returns to the screen Enter came down from, and to its project.
 func (m *Model) goBack() tea.Cmd {
+	m.next = nil
 	last := m.back[len(m.back)-1]
 	m.back = m.back[:len(m.back)-1]
 	var project tea.Cmd
@@ -930,7 +982,7 @@ func (m *Model) goBack() tea.Cmd {
 
 // switchTo opens the screen in the project with no way back, no scope and no filters.
 func (m *Model) switchTo(slug, screenName string) tea.Cmd {
-	m.back, m.mode, m.copy = nil, modeList, ""
+	m.back, m.mode, m.copy, m.next = nil, modeList, "", nil
 	m.screen = screen{view: m.views[slices.IndexFunc(m.views, func(v View) bool { return v.Name == screenName })], sortCol: -1}
 	m.gen++
 	switched := m.switchProject(slug)

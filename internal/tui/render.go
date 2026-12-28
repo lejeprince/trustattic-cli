@@ -34,6 +34,7 @@ const help = ` :       go to a screen, such as :projects; :backups shop opens it
  Enter   open what is under the row, or its details
  d       the details page of the row; Tab and Shift-Tab move over its links, Enter follows one, Esc goes back
  o       the connection of the row
+ v       open what comes next, when the message offers it: the runs of a schedule, the restores of a backup, a saved connection
  y       the row as YAML
  s, S    sort by the next column, reverse the order
  Space   select the row; an action then works on all selected rows

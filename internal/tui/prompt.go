@@ -104,7 +104,7 @@ func (m *Model) goTo(value string) tea.Cmd {
 	case view.Name == m.screen.view.Name && len(m.screen.scope) == 0:
 		return nil
 	}
-	m.back = nil
+	m.back, m.next = nil, nil
 	m.screen = screen{view: view, sortCol: -1}
 	m.gen++
 	return m.fetch(false)

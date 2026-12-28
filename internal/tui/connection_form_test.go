@@ -218,7 +218,7 @@ func TestForm_OpensOnAnEmptyList(t *testing.T) {
 		forms(f)
 		f.routes["/project/p/connection"] = list()
 	})
-	require.Contains(t, frame(m), "No rows")
+	require.Contains(t, frame(m), "No connections here yet. Press n to add one.")
 
 	typ(m, "n")
 

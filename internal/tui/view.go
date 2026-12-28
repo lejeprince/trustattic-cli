@@ -100,6 +100,10 @@ type RowAction struct {
 	Copy bool
 	// Instead is the id of the action offered when the API refuses this one because the schedule has run.
 	Instead string
+	// Then is what v does after the action worked, as the message says it: it opens what Enter opens on the row. Empty offers nothing.
+	Then string
+	// Page is set when the page of the row opens after the action worked, so the person sees its new state.
+	Page bool
 	// Unavailable is why the action does not fit the row; empty when it does.
 	Unavailable func(r Row) string
 	// Run does the action in the project. The text it returns is shown as the report; empty shows a short message.

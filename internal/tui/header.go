@@ -51,7 +51,7 @@ func (m *Model) menu() []menuKey {
 	if m.connectionOf() != "" {
 		keys = append(keys, menuKey{"o", "Connection"})
 	}
-	if form := s.view.Form; form != nil && !cli.ReadOnly() && m.permitted(form.Create) {
+	if s.view.Form != nil && m.canAdd() {
 		keys = append(keys, menuKey{"n", "New"})
 	}
 	if !cli.ReadOnly() && s.cursor < len(rows) {
