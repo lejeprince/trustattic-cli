@@ -377,3 +377,55 @@ func TestPanel_BreadcrumbNamesTheFilteredRow(t *testing.T) {
 	require.Contains(t, frame(m), "<beta>")
 	require.NotContains(t, frame(m), "<alpha>")
 }
+
+const otherBackupID = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbb2"
+
+func TestPanel_RowKeysActOnThePageNotOnTheSelection(t *testing.T) {
+	m, f := startAppWith(t, "shop", withRoute("/project/p/backup", list(backupOf(backupID, resID), backupOf(otherBackupID, resID))))
+	send(m, tea.WindowSizeMsg{Width: 160, Height: 70})
+	goTo(m, "backups")
+	space(m)
+	require.Contains(t, title(m), "1 selected")
+	typ(m, "d")
+	require.True(t, m.screen.panel)
+
+	typ(m, "r")
+	typ(m, "y")
+
+	require.Len(t, f.changes(), 1)
+	require.Contains(t, f.changes()[0].Path, otherBackupID+"/restore", "the backup the page shows, not the selected one")
+}
+
+func TestPanel_LeavingBeforeTheRelatedReadAnswersReadsItAgain(t *testing.T) {
+	m, _ := startApp(t, "shop")
+	send(m, tea.WindowSizeMsg{Width: 160, Height: 70})
+	goTo(m, "resources")
+	_, pending := m.Update(tea.KeyPressMsg{Code: 'd', Text: "d"})
+	tabTo(t, m, "prod-aws")
+	press(m, tea.KeyEnter)
+	require.NotNil(t, m.screen.one)
+
+	settle(m, pending)
+	press(m, tea.KeyEscape)
+
+	require.True(t, m.screen.panel)
+	require.NotContains(t, frame(m), "Loading…")
+}
+
+func TestPanel_AnItemOpensAndComesBackAtTheTop(t *testing.T) {
+	m, _ := startApp(t, "shop")
+	send(m, tea.WindowSizeMsg{Width: 160, Height: 10})
+	goTo(m, "resources")
+	typ(m, "d")
+	tabTo(t, m, "prod-aws")
+	typ(m, "G")
+	require.Positive(t, m.viewport.YOffset(), "the page is longer than the window")
+	press(m, tea.KeyEnter)
+	require.NotNil(t, m.screen.one)
+	require.Zero(t, m.viewport.YOffset(), "the page of the item opens at its top")
+
+	typ(m, "G")
+	press(m, tea.KeyEscape)
+	require.True(t, m.screen.panel)
+	require.Zero(t, m.viewport.YOffset(), "the page we came back to is at its top")
+}

@@ -675,7 +675,8 @@ func (m *Model) offered(ra RowAction) bool { return m.permitted(ra.Action) }
 
 // onActionKey handles a key that an action of the screen is on; ok is false when none is.
 func (m *Model) onActionKey(key string) (cmd tea.Cmd, ok bool) {
-	if rows := m.selectedRows(); len(rows) > 0 {
+	// A page acts on its own row, not on the rows selected in the table behind it.
+	if rows := m.selectedRows(); len(rows) > 0 && !m.screen.panel {
 		if cmd, ok := m.onBulkKey(key, rows); ok {
 			return cmd, true
 		}
@@ -918,6 +919,11 @@ func (m *Model) goBack() tea.Cmd {
 		project = m.switchProject(last.project)
 	}
 	m.screen = last.screen
+	// An answer that came while the screen was away was dropped: read it again.
+	if rel := m.screen.related; rel != nil && !rel.loaded {
+		m.screen.related = nil
+	}
+	m.viewport.GotoTop()
 	m.gen++
 	return tea.Batch(project, m.fetch(false))
 }

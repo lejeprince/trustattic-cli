@@ -47,6 +47,7 @@ func (m *Model) openItem(ref itemRef) tea.Cmd {
 	m.back = append(m.back, entry{m.screen, m.project})
 	next := screen{view: m.views[slices.IndexFunc(m.views, func(v View) bool { return v.Name == ref.view })], sortCol: -1, panel: true, one: &ref}
 	m.gen++
+	m.viewport.GotoTop()
 	if ref.row != nil {
 		next.rows, next.total, next.loaded, next.loadedAt = []Row{ref.row}, 1, true, time.Now()
 		m.screen = next
