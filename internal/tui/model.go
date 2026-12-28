@@ -127,6 +127,18 @@ type screen struct {
 	scope map[string]string
 	// from is the name of the row the screen was opened from.
 	from string
+	// want is the id of the row the cursor goes to as soon as it is loaded.
+	want string
+	// named is the filters that were typed as a name, by API filter: what was typed.
+	named map[string]string
+	// panel is set while the details page of the row under the cursor is on show over the table.
+	panel bool
+	// one is set for a screen that is the details of one item reached through a link: it holds that row only, and is read when it opens, on Ctrl-R and after an action.
+	one *itemRef
+	// focus is the link or value of the page that Tab stopped on, counted from 1; 0 for none.
+	focus int
+	// related is the rows the page of the item shows besides the item, read when the page opens.
+	related *related
 	// sortCol is the column sorted by, -1 for the API's own order.
 	sortCol int
 	desc    bool
@@ -160,6 +172,13 @@ type Model struct {
 	form *formState
 	// editing is the document that is open in the editor.
 	editing *editState
+
+	// kept is the lists of the open project that names are joined from, by kind.
+	kept map[string]*kept
+	// unknown is when each id a row names and the kept list lacked was first seen, by kind and id.
+	unknown map[string]time.Time
+	// gone is the ids that a list read after they appeared still lacked, by kind and id.
+	gone map[string]bool
 
 	screen screen
 	// back is the screens Enter came down from, the last one first to go back to.
@@ -282,6 +301,9 @@ func (m *Model) fetch(more bool) tea.Cmd {
 	s := &m.screen
 	s.fetching = true
 	s.lastAttempt = time.Now()
+	if s.one != nil {
+		return m.fetchOne()
+	}
 
 	// A whole number of pages, so the next page starts where the rows end.
 	q := Query{Project: m.project, Page: 1, PerPage: min(max((len(s.rows)+pageSize-1)/pageSize, 1)*pageSize, maxRows), Desc: s.desc}
@@ -290,6 +312,8 @@ func (m *Model) fetch(more bool) tea.Cmd {
 	}
 	if s.sortCol >= 0 {
 		q.OrderField = s.view.Columns[s.sortCol].Key
+	} else if s.view.Order != "" {
+		q.OrderField, q.Desc = s.view.Order, true
 	}
 	if len(s.scope)+len(s.filters) > 0 {
 		q.Filters = map[string]string{}
@@ -314,15 +338,17 @@ func (m *Model) reload() tea.Cmd {
 }
 
 // visible is the loaded rows that the text filter lets through.
-func (m *Model) visible() []Row {
-	s := &m.screen
+func (m *Model) visible() []Row { return m.visibleIn(&m.screen) }
+
+// visibleIn is the rows of one screen that the text filter lets through.
+func (m *Model) visibleIn(s *screen) []Row {
 	if s.text == "" {
 		return s.rows
 	}
 	needle := strings.ToLower(s.text)
 	return slices.DeleteFunc(slices.Clone(s.rows), func(r Row) bool {
 		for _, c := range s.view.Columns {
-			if strings.Contains(strings.ToLower(cell(r, c)+" "+text(lookup(r, c.Key))), needle) {
+			if strings.Contains(strings.ToLower(m.cell(r, c)+" "+text(lookup(r, c.Key))), needle) {
 				return false
 			}
 		}
@@ -354,7 +380,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tickMsg:
 		cmd = tick()
-		if !m.screen.fetching && m.promptKind == 0 && m.pending == nil && m.form == nil && time.Since(m.screen.lastAttempt) >= m.interval() {
+		if !m.screen.fetching && m.screen.one == nil && m.promptKind == 0 && m.pending == nil && m.form == nil && time.Since(m.screen.lastAttempt) >= m.interval() {
 			cmd = tea.Batch(cmd, m.fetch(false))
 		}
 	case savedMsg:
@@ -363,8 +389,20 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case pageMsg:
 		cmd = m.onPage(msg)
+		if msg.err == nil && msg.gen == m.gen {
+			m.noteUnknown()
+			cmd = tea.Batch(cmd, m.readLists(), m.seek(), m.readRelated())
+		}
+	case namesMsg:
+		m.onNames(msg)
+	case relatedMsg:
+		m.onRelated(msg)
 	case actionMsg:
 		cmd = m.onAction(msg)
+		if m.screen.one != nil && !m.screen.fetching {
+			m.screen.related = nil
+			cmd = tea.Batch(cmd, m.fetch(false))
+		}
 	case checkMsg:
 		m.onCheck(msg)
 	case submitMsg:
@@ -389,6 +427,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	s.cursor = max(0, min(s.cursor, len(m.visible())-1))
 	m.viewport.SetWidth(max(1, m.width-2))
 	m.viewport.SetHeight(max(1, m.layout().body-len(m.textDialog())))
+	if s.panel && s.loaded && m.mode == modeList {
+		lines, _ := m.renderPage(max(1, m.width-2))
+		m.viewport.SetContent(strings.Join(lines, "\n"))
+	}
 	window := m.rowsShown()
 	s.offset = min(s.offset, s.cursor)
 	if s.cursor >= s.offset+window {
@@ -421,7 +463,11 @@ func (m *Model) onPage(msg pageMsg) tea.Cmd {
 	}
 	s.rows = msg.page.Rows
 	if selected != nil {
-		s.cursor = max(0, slices.IndexFunc(m.visible(), func(r Row) bool { return lookup(r, cmp.Or(s.view.ID, "id")) == selected }))
+		i := slices.IndexFunc(m.visible(), func(r Row) bool { return lookup(r, cmp.Or(s.view.ID, "id")) == selected })
+		if i < 0 && s.panel && s.one == nil {
+			s.panel, m.message = false, "the item is gone"
+		}
+		s.cursor = max(0, i)
 	}
 	return nil
 }
@@ -474,6 +520,11 @@ func (m *Model) onKey(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 
+	if s.panel {
+		if cmd, ok := m.onPanelKey(msg); ok {
+			return cmd
+		}
+	}
 	rows := m.visible()
 	if cmd, ok := m.onActionKey(key); ok {
 		return cmd
@@ -510,11 +561,10 @@ func (m *Model) onKey(msg tea.KeyPressMsg) tea.Cmd {
 				return m.open(target)
 			}
 		}
-		var explain map[string]string
-		if s.view.Explain != nil {
-			explain = s.view.Explain(rows[s.cursor])
+		if m.hasPage() {
+			return m.openPage()
 		}
-		m.showText("Details", details(rows[s.cursor], explain))
+		m.showText("Details", details(rows[s.cursor]))
 	case " ", "space":
 		if s.cursor < len(rows) {
 			id := m.rowKey(rows[s.cursor])
@@ -529,11 +579,17 @@ func (m *Model) onKey(msg tea.KeyPressMsg) tea.Cmd {
 			s.cursor++
 			return m.loadMoreNearTheEnd()
 		}
+	case "o":
+		if id := m.connectionOf(); id != "" {
+			return m.open(Target{Screen: "connections", Select: id})
+		}
 	case "u":
 		if s.view.Use && s.cursor < len(rows) {
 			return m.switchProject(text(rows[s.cursor]["slug"]))
 		}
 	case "ctrl+r":
+		m.staleLists()
+		s.related = nil
 		if s.fetching {
 			return m.loadHeader()
 		}
@@ -765,6 +821,7 @@ func (m *Model) onPendingKey(msg tea.KeyPressMsg) tea.Cmd {
 func (m *Model) onAction(msg actionMsg) tea.Cmd {
 	// The next refresh shows what the action changed.
 	m.screen.lastAttempt = time.Time{}
+	m.staleLists()
 	if msg.project != m.project && !msg.act.Copy {
 		m.message = fmt.Sprintf("In project %s: done: %s %s", clean(msg.project), msg.act.Label, msg.act.Noun)
 		if msg.err != nil {
@@ -847,7 +904,7 @@ func (m *Model) open(target Target) tea.Cmd {
 	if target.Project != "" {
 		project = m.switchProject(target.Project)
 	}
-	m.screen = screen{view: m.views[slices.IndexFunc(m.views, func(v View) bool { return v.Name == target.Screen })], sortCol: -1, scope: target.Scope, from: target.Name}
+	m.screen = screen{view: m.views[slices.IndexFunc(m.views, func(v View) bool { return v.Name == target.Screen })], sortCol: -1, scope: target.Scope, from: target.Name, want: target.Select}
 	m.gen++
 	return tea.Batch(project, m.fetch(false))
 }
@@ -877,6 +934,7 @@ func (m *Model) switchTo(slug, screenName string) tea.Cmd {
 // switchProject makes the project current and reloads the header. A project is remembered, so the next start opens on it.
 func (m *Model) switchProject(slug string) tea.Cmd {
 	m.project, m.granted, m.permissions = slug, nil, "…"
+	m.forgetLists()
 	if slug == "" {
 		return m.loadHeader()
 	}

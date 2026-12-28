@@ -66,7 +66,7 @@ func TestNumbers_InDetailsFallBackToTheTable(t *testing.T) {
 	m, _ := startApp(t, "shop")
 	goTo(m, "connections")
 	typ(m, "d")
-	require.Contains(t, title(m), " Details ")
+	require.Contains(t, title(m), "Details(")
 
 	typ(m, "1")
 

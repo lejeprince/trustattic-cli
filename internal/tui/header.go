@@ -37,10 +37,19 @@ func (m *Model) menu() []menuKey {
 
 	rows := m.visible()
 	keys := []menuKey{{"enter", cmp.Or(s.view.OpenLabel, "Details")}}
+	if s.panel {
+		keys = []menuKey{{"esc", "Back"}, {"tab", "Next"}}
+		if s.focus > 0 {
+			keys = append(keys, menuKey{"enter", "Follow"})
+		}
+	}
 	for _, ra := range s.view.Actions {
 		if row, hasRow := m.rowFor(ra); hasRow && (!ra.Changes || !cli.ReadOnly()) && m.offered(ra) && ra.why(row) == "" {
 			keys = append(keys, menuKey{ra.Key, strings.ToUpper(ra.Label[:1]) + ra.Label[1:]})
 		}
+	}
+	if m.connectionOf() != "" {
+		keys = append(keys, menuKey{"o", "Connection"})
 	}
 	if form := s.view.Form; form != nil && !cli.ReadOnly() && m.permitted(form.Create) {
 		keys = append(keys, menuKey{"n", "New"})
@@ -53,6 +62,9 @@ func (m *Model) menu() []menuKey {
 	}
 	if s.view.Use && s.cursor < len(rows) {
 		keys = append(keys, menuKey{"u", "Use"})
+	}
+	if s.panel {
+		return append(keys, menuKey{"y", "YAML"}, menuKey{"?", "Help"})
 	}
 	if slices.ContainsFunc(s.view.Actions, func(ra RowAction) bool { return !ra.Create }) {
 		keys = append(keys, menuKey{"space", "Select"})

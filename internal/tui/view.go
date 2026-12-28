@@ -38,6 +38,10 @@ type Column struct {
 	NoSort bool
 	// Wide is set for the column that holds the text of the row: it is not cut at 40 characters.
 	Wide bool
+	// Extra is set for a column that is hidden, from the right, until the table fits; the details always have it.
+	Extra bool
+	// Cell is what the column prints when it is not the field at Key: a name, a count or a short sentence made from the row.
+	Cell func(m *Model, r Row) string
 }
 
 // Query is what one request for a page asks.
@@ -63,6 +67,8 @@ type Target struct {
 	Screen string
 	// Name is the name of the row it was opened from, shown in the title.
 	Name string
+	// Select is the id of the row the cursor starts on.
+	Select string
 	// Project is set when opening the screen changes the project.
 	Project string
 	Scope   map[string]string
@@ -116,6 +122,14 @@ type View struct {
 	// OpenLabel is what Enter opens, as the key menu says it; empty shows Details.
 	OpenLabel string
 	Columns   []Column
+	// Joins are the names the table and the details of the screen show.
+	Joins []Join
+	// ByName are the filters that take a name: the key typed, the kept list it is looked up in and the API filter the ids go to.
+	ByName map[string]Join
+	// Order is the field the first load is ordered by, newest first, until the person sorts.
+	Order string
+	// Connection is the id of the connection of a row, for o; empty when the row has none.
+	Connection func(m *Model, r Row) string
 	// Action is the id of the action in action.All that the screen shows.
 	Action string
 	// ID is the field of a row that identifies it; "id" when empty.
@@ -131,6 +145,4 @@ type View struct {
 	Form *Form
 	// Edit is what e does on the row, as a YAML document in $EDITOR; nil when e is the form's or nothing.
 	Edit *YAMLEdit
-	// Explain gives lines for the details of a row: a new line, or the text of a field of the row.
-	Explain func(r Row) map[string]string
 }

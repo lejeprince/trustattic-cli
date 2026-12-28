@@ -224,25 +224,29 @@ func TestSchedules_ShowDeletedConnections(t *testing.T) {
 	m, _ := startApp(t, "shop")
 	goTo(m, "schedules")
 	require.Contains(t, frame(m), "nightly")
-	require.Contains(t, frame(m), goneID)
+	require.Contains(t, frame(m), "1 deleted connection")
 	require.NotContains(t, frame(m), connID, "the connection that exists is not listed")
 
-	typ(m, "d")
-	require.Contains(t, frame(m), "missing_connection_ids: "+goneID)
+	typ(m, "y")
+	require.Contains(t, frame(m), goneID, "the YAML still has the ids")
 }
 
 func TestDetails_ResourceTags(t *testing.T) {
 	m, _ := startApp(t, "shop")
 	goTo(m, "resources")
 	typ(m, "d")
-	require.Contains(t, frame(m), "tags: env:prod, team:a, team:b, owner")
+	f := frame(m)
+	require.Regexp(t, `env\s+prod`, f)
+	require.Regexp(t, `team\s+a, b`, f)
+	require.Regexp(t, `owner\s+—`, f)
 }
 
 func TestDetails_BackupRestore(t *testing.T) {
 	m, _ := startApp(t, "shop")
 	goTo(m, "backups")
 	typ(m, "d")
-	require.Contains(t, frame(m), "restore: This backup can be restored")
+	typ(m, "G")
+	require.Contains(t, frame(m), "This backup can be restored")
 }
 
 func TestSort_SkipsColumnsThatCannotSort(t *testing.T) {

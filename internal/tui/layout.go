@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"slices"
 	"strconv"
 	"strings"
@@ -83,7 +84,7 @@ func (m *Model) dialog() []string {
 
 // textDialog is the dialog that takes the lines under the text on show; none over a table.
 func (m *Model) textDialog() []string {
-	if m.mode != modeText {
+	if m.mode != modeText && !m.screen.panel {
 		return nil
 	}
 	return m.dialog()
@@ -94,6 +95,9 @@ func (m *Model) tableTitle() string {
 	s := &m.screen
 	if m.mode == modeText {
 		return " " + bold.Render(clean(m.textTitle)) + " "
+	}
+	if s.panel {
+		return m.pageTitle()
 	}
 	var scope []string
 	if !s.view.Global && m.project != "" {
@@ -113,9 +117,9 @@ func (m *Model) tableTitle() string {
 		}
 		title += "[" + count + "]"
 	}
-	filters := pairs(s.filters)
+	filters := pairs(s.filters, s.named)
 	if s.from == "" {
-		filters = slices.Concat(pairs(s.scope), filters)
+		filters = slices.Concat(pairs(s.scope, nil), filters)
 	}
 	if s.text != "" {
 		filters = append(filters, s.text)
@@ -133,9 +137,11 @@ func (m *Model) tableTitle() string {
 func (m *Model) crumbs() string {
 	var parts []string
 	for _, e := range m.back {
-		parts = append(parts, "<"+clean(e.screen.view.Name)+">")
+		parts = append(parts, m.crumbsOf(e.screen)...)
 	}
-	return " " + strings.Join(append(parts, reverse.Render("<"+clean(m.screen.view.Name)+">")), " ")
+	parts = append(parts, m.crumbsOf(m.screen)...)
+	parts[len(parts)-1] = reverse.Render(parts[len(parts)-1])
+	return " " + strings.Join(parts, " ")
 }
 
 // messageLine is the message of the last key, else what is wrong with the data on show.
@@ -162,6 +168,9 @@ func (m *Model) bodyLines(l layout) []string {
 		}
 		return lines
 	}
+	if s.panel {
+		return m.pageBody()
+	}
 	rows := m.visible()
 	inner := max(1, m.width-2)
 	switch {
@@ -186,7 +195,7 @@ func (m *Model) frame() string {
 		lines = append(lines, boxed("", []string{m.input.View()}, m.width, l.prompt)...)
 	}
 	table := boxed(m.tableTitle(), m.bodyLines(l), m.width, l.body+2)
-	if box := m.dialog(); box != nil && m.mode != modeText {
+	if box := m.dialog(); box != nil && m.mode != modeText && !m.screen.panel {
 		table = over(table, box, m.width)
 	}
 	lines = append(slices.Concat(lines, table), m.crumbs(), m.messageLine())
@@ -195,4 +204,17 @@ func (m *Model) frame() string {
 		lines[i] = ansi.Truncate(line, m.width, "…")
 	}
 	return strings.Join(lines, "\n")
+}
+
+// crumbsOf is the crumbs of one screen: its view, and the item when its page is on show.
+func (m *Model) crumbsOf(s screen) []string {
+	crumbs := []string{"<" + clean(s.view.Name) + ">"}
+	if rows := m.visibleIn(&s); s.panel && s.cursor < len(rows) {
+		item := cmp.Or(rowName(rows[s.cursor]), shortID(text(rows[s.cursor]["id"])))
+		if s.one != nil {
+			return []string{"<" + clean(s.view.Name) + " " + item + ">"}
+		}
+		crumbs = append(crumbs, "<"+item+">")
+	}
+	return crumbs
 }

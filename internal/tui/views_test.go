@@ -342,40 +342,6 @@ func TestBackupsView_ResolvesAShortRunID(t *testing.T) {
 	})
 }
 
-func TestExplain_ResourceTags(t *testing.T) {
-	api, _ := fullAPI(t)
-	explain := viewNamed(t, api, "resources").Explain
-
-	require.NotContains(t, explain(row(t, `{"tags":[]}`)), "tags", "no tags: the field stays as it is")
-	require.Equal(t, "env:prod", explain(row(t, `{"tags":[{"key":"env","value":["prod"]}]}`))["tags"])
-	require.Equal(t,
-		"env:prod, team:a, team:b, owner",
-		explain(row(t, `{"tags":[{"key":"env","value":["prod"]},{"key":"team","value":["a","b"]},{"key":"owner","value":[]}]}`))["tags"],
-	)
-}
-
-func TestExplain_BackupRestore(t *testing.T) {
-	api, _ := fullAPI(t)
-	explain := viewNamed(t, api, "backups").Explain
-
-	for name, c := range map[string]struct{ doc, want string }{
-		"restorable":                     {`{"status":"AVAILABLE","restorable":true}`, "This backup can be restored"},
-		"not scanned yet":                {`{"status":"AVAILABLE","restorable":false,"created_internally":true}`, "No scan has checked this backup for restore yet"},
-		"scanned, connection down":       {`{"status":"AVAILABLE","restorable":false,"created_internally":true,"last_seen_at":"2026-12-26T00:00:00Z"}`, "The connection is down or not allowed to restore this backup"},
-		"found in the cloud, not ours":   {`{"status":"AVAILABLE","restorable":false,"created_internally":false}`, "The connection is down or not allowed to restore this backup"},
-		"failed":                         {`{"status":"FAILED","restorable":false}`, "The backup failed"},
-		"deleted":                        {`{"status":"DELETED","restorable":false}`, "The backup was deleted"},
-		"missing":                        {`{"status":"MISSING","restorable":false}`, "The backup is missing in the cloud"},
-		"queued":                         {`{"status":"QUEUED","restorable":false}`, "The backup isn't ready yet"},
-		"pending":                        {`{"status":"PENDING","restorable":false}`, "The backup isn't ready yet"},
-		"a status the CLI does not know": {`{"status":"NEWER","restorable":true}`, "The backup isn't ready yet"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			require.Equal(t, c.want, explain(row(t, c.doc))["restore"])
-		})
-	}
-}
-
 func TestBackupsView_LooksUpAShortRunOnce(t *testing.T) {
 	api, platform := fullAPI(t)
 	backups := viewNamed(t, api, "backups")

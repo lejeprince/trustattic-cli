@@ -43,6 +43,21 @@ func accountRowID(r Row) (uuid.UUID, error) {
 	return id, nil
 }
 
+// joined is the cell of a column that prints the name of the item of the kept list the field of the row names.
+func joined(kind, key string) func(*Model, Row) string {
+	return func(m *Model, r Row) string { return m.name(kind, text(lookup(r, key))) }
+}
+
+// resourceCell is the name of the resource the field names, or the last part of the cloud id of a row that has none.
+func resourceCell(key string) func(*Model, Row) string {
+	return func(m *Model, r Row) string {
+		if id := text(r[key]); id != "" {
+			return m.name("resources", id)
+		}
+		return fieldCell(r, Column{Key: "provider_resource_id", ProviderID: true})
+	}
+}
+
 // Views is every screen of the app, in the order of the design.
 func Views(api client.ClientWithResponsesInterface) []View {
 	return []View{
@@ -64,12 +79,15 @@ func NewApp(api client.ClientWithResponsesInterface, project, version string) *M
 	return m
 }
 
-// withFilters adds the `/key=value` filters to a request, as the API's own query.
+// withFilters adds the `/key=value` filters to a request, as the API's own query; values separated by commas are repeated, which the API takes as any of them.
 func withFilters(filters map[string]string) client.RequestEditorFn {
 	return func(_ context.Context, req *http.Request) error {
 		query := req.URL.Query()
 		for k, v := range filters {
-			query.Set(k, v)
+			query.Del(k)
+			for _, one := range strings.Split(v, ",") {
+				query.Add(k, one)
+			}
 		}
 		req.URL.RawQuery = query.Encode()
 		return nil
@@ -200,8 +218,11 @@ func connectionsView(api client.ClientWithResponsesInterface) View {
 			{Title: "NAME", Key: "name"},
 			{Title: "PROVIDER", Key: "provider_kind", NoSort: true},
 			{Title: "STATUS", Key: "status", Status: true},
+			{Title: "RESOURCES", NoSort: true, Cell: func(m *Model, r Row) string { return m.resourceCount(text(r["id"])) }},
+			{Title: "ISSUES", NoSort: true, Wide: true, Cell: func(_ *Model, r Row) string { return connectionIssues(r) }},
 		},
-		Form: connectionForm(api),
+		Joins: []Join{{Kind: "resources"}},
+		Form:  connectionForm(api),
 		Actions: []RowAction{
 			{Key: "c", Label: "check", Noun: "connection", Action: action.Get("connection.check"),
 				Run: func(ctx context.Context, project string, r Row, _ []string) (string, error) {
@@ -217,7 +238,7 @@ func connectionsView(api client.ClientWithResponsesInterface) View {
 					if err := json.Unmarshal(body, &report); err != nil {
 						return "", fmt.Errorf("parse report: %w", err)
 					}
-					return details(report, nil), nil
+					return details(report), nil
 				}},
 			{Key: "ctrl+d", Label: "delete", Noun: "connection", Action: action.Get("connection.delete"), Changes: true,
 				Run: func(ctx context.Context, project string, r Row, _ []string) (string, error) {
@@ -253,35 +274,21 @@ func resourcesView(api client.ClientWithResponsesInterface) View {
 		Columns: []Column{
 			{Title: "NAME", Key: "name"},
 			{Title: "TYPE", Key: "resource_type", NoSort: true},
-			{Title: "PROVIDER", Key: "provider_kind"},
-			{Title: "REGION", Key: "provider_region"},
+			{Title: "CONNECTION", Key: "connection_id", NoSort: true, Cell: joined("connections", "connection_id")},
 			{Title: "STATUS", Key: "status", Status: true},
-			{Title: "CREATED", Key: "created_at"},
+			{Title: "REGION", Key: "provider_region"},
+			{Title: "PROVIDER", Key: "provider_kind", Extra: true},
+			{Title: "CREATED", Key: "created_at", Extra: true},
 		},
-		Filters: []string{"provider_kind", "connection_id", "resource_type", "region", "provider_region", "tags", "has_backup_by_schedule_id", "status"},
+		Joins:      []Join{{Kind: "connections", Key: "connection_id"}, {Kind: "schedules"}},
+		ByName:     map[string]Join{"connection": {"connections", "connection_id"}, "schedule": {"schedules", "has_backup_by_schedule_id"}},
+		Connection: func(_ *Model, r Row) string { return text(r["connection_id"]) },
+		Filters:    []string{"provider_kind", "connection_id", "resource_type", "region", "provider_region", "tags", "has_backup_by_schedule_id", "status"},
 		Fetch: inProject(func(ctx context.Context, q Query) (Page, error) {
 			return listPage(ctx, q, action.ResourceFetch(api, q.Project, client.ResourceGetParams{}, withFilters(q.Filters)))
 		}),
 		Open: func(r Row) Target {
 			return Target{Screen: "backups", Scope: map[string]string{"resource_id": text(r["id"])}}
-		},
-		Explain: func(r Row) map[string]string {
-			tags, _ := r["tags"].([]any)
-			if len(tags) == 0 {
-				return nil
-			}
-			var shown []string
-			for _, t := range tags {
-				tag, _ := t.(map[string]any)
-				values, _ := tag["value"].([]any)
-				if len(values) == 0 {
-					shown = append(shown, text(tag["key"]))
-				}
-				for _, v := range values {
-					shown = append(shown, text(tag["key"])+":"+text(v))
-				}
-			}
-			return map[string]string{"tags": strings.Join(shown, ", ")}
 		},
 	}
 }
@@ -297,9 +304,14 @@ func schedulesView(api client.ClientWithResponsesInterface) View {
 			{Title: "NAME", Key: "name"},
 			{Title: "CRON", Key: "cron_expression"},
 			{Title: "STATUS", Key: "status", Status: true},
-			{Title: "NEXT RUN", Key: "next_run"},
+			{Title: "NEXT RUN", Key: "next_run", Cell: func(_ *Model, r Row) string {
+				if r["status"] != "ENABLED" {
+					return "-"
+				}
+				return fieldCell(r, Column{Key: "next_run"})
+			}},
 			{Title: "LAST RUN", Key: "last_run"},
-			{Title: "DELETED CONNECTIONS", Key: "missing_connection_ids", NoSort: true},
+			{Title: "ISSUES", NoSort: true, Wide: true, Cell: func(_ *Model, r Row) string { return scheduleIssues(r) }},
 		},
 		Actions: []RowAction{
 			{Key: "r", Label: "run", Noun: "schedule", Action: action.Get("schedule.run"), Changes: true,
@@ -384,10 +396,12 @@ func runsView(api client.ClientWithResponsesInterface) View {
 		Title:     "Runs",
 		Action:    "schedule.history",
 		Columns: []Column{
-			{Title: "RUN", Key: "run_id"},
 			{Title: "RUN AT", Key: "run_at"},
 			{Title: "STATUS", Key: "status", Status: true},
+			{Title: "DETAILS", NoSort: true, Wide: true, Cell: func(_ *Model, r Row) string { return runDetails(r) }},
+			{Title: "RUN", Key: "run_id", Extra: true},
 		},
+		Order:   "run_at",
 		Filters: []string{"schedule_id"},
 		Fetch: inProject(func(ctx context.Context, q Query) (Page, error) {
 			id, err := uuid.Parse(q.Filters["schedule_id"])
@@ -414,13 +428,20 @@ func backupsView(api client.ClientWithResponsesInterface) View {
 		Title:     "Backups",
 		Action:    "backup.list",
 		Columns: []Column{
+			{Title: "RESOURCE", Key: "provider_resource_id", NoSort: true, Cell: resourceCell("resource_id")},
 			{Title: "TYPE", Key: "backup_type"},
-			{Title: "RESOURCE", Key: "provider_resource_id", ProviderID: true, NoSort: true},
-			{Title: "REGION", Key: "provider_region"},
+			{Title: "CONNECTION", Key: "connection_id", NoSort: true, Cell: joined("connections", "connection_id")},
 			{Title: "STATUS", Key: "status", Status: true},
-			{Title: "RESTORABLE", Key: "restorable"},
 			{Title: "CREATED", Key: "created_at"},
+			{Title: "SCHEDULE", Key: "schedule_id", NoSort: true, Extra: true, Cell: joined("schedules", "schedule_id")},
+			{Title: "RESTORABLE", Key: "restorable", Extra: true},
+			{Title: "REGION", Key: "provider_region", Extra: true},
+			{Title: "LAST SEEN", Key: "last_seen_at", Extra: true},
 		},
+		Order:      "created_at",
+		Joins:      []Join{{Kind: "resources", Key: "resource_id"}, {Kind: "connections", Key: "connection_id"}, {Kind: "schedules", Key: "schedule_id"}},
+		ByName:     map[string]Join{"connection": {"connections", "connection_id"}, "schedule": {"schedules", "schedule_id"}, "resource": {"resources", "resource_id"}},
+		Connection: func(_ *Model, r Row) string { return text(r["connection_id"]) },
 		Actions: []RowAction{
 			{Key: "r", Label: "restore", Noun: "backup", Action: action.Get("backup.restore"), Changes: true, Advanced: true,
 				Unavailable: func(r Row) string { return action.NotRestorable(r) },
@@ -474,9 +495,6 @@ func backupsView(api client.ClientWithResponsesInterface) View {
 		Open: func(r Row) Target {
 			return Target{Screen: "restores", Scope: map[string]string{"backup_id": text(r["id"])}}
 		},
-		Explain: func(r Row) map[string]string {
-			return map[string]string{"restore": cmp.Or(action.NotRestorable(r), "This backup can be restored")}
-		},
 	}
 }
 
@@ -514,11 +532,21 @@ func restoresView(api client.ClientWithResponsesInterface) View {
 		Title:  "Restores",
 		Action: "restore.list",
 		Columns: []Column{
-			{Title: "BACKUP", Key: "backup_id"},
-			{Title: "RESOURCE", Key: "provider_resource_id", ProviderID: true, NoSort: true},
+			{Title: "SOURCE", Key: "provider_resource_id", NoSort: true, Cell: resourceCell("original_resource_id")},
 			{Title: "STATUS", Key: "status", Status: true},
-			{Title: "CREATED", Key: "created_at"},
+			{Title: "RESTORED AS", Key: "restored_resource_id", NoSort: true, Cell: joined("resources", "restored_resource_id")},
+			{Title: "STARTED", Key: "created_at"},
 			{Title: "COMPLETED", Key: "completed_at"},
+			{Title: "REGION", Key: "provider_region", Extra: true},
+		},
+		Order:  "created_at",
+		Joins:  []Join{{Kind: "resources", Key: "original_resource_id"}, {Kind: "resources", Key: "restored_resource_id"}, {Kind: "connections"}},
+		ByName: map[string]Join{"resource": {"resources", "original_resource_id"}},
+		Connection: func(m *Model, r Row) string {
+			if k := m.kept["resources"]; k != nil {
+				return text(k.byID[text(r["original_resource_id"])]["connection_id"])
+			}
+			return ""
 		},
 		Filters: []string{"backup_id", "restored_resource_id", "original_resource_id", "status"},
 		Fetch: inProject(func(ctx context.Context, q Query) (Page, error) {
@@ -595,11 +623,15 @@ func activityView(api client.ClientWithResponsesInterface) View {
 		// The API documents no order fields for the activity log, so no column sorts.
 		Columns: []Column{
 			{Title: "WHEN", Key: "occurred_at", NoSort: true},
+			{Title: "ACCOUNT", Key: "account_id", NoSort: true, Cell: func(m *Model, r Row) string {
+				return cmp.Or(m.name("members", text(r["account_id"])), "System")
+			}},
 			{Title: "ACTION", Key: "action", NoSort: true},
-			{Title: "KIND", Key: "kind", NoSort: true},
 			{Title: "SUBJECT", Key: "subject", NoSort: true},
 			{Title: "ERROR", Key: "error", NoSort: true},
+			{Title: "KIND", Key: "kind", NoSort: true, Extra: true},
 		},
+		Joins:   []Join{{Kind: "members", Key: "account_id"}},
 		Filters: []string{"account_id", "token_id", "action", "kind"},
 		Fetch: inProject(func(ctx context.Context, q Query) (Page, error) {
 			resp, err := api.ProjectSlugGetWithResponse(ctx, q.Project, &client.ProjectSlugGetParams{})
