@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -24,6 +25,14 @@ func (m *Model) openPrompt(kind rune) tea.Cmd {
 			}
 		}
 	} else {
+		for _, key := range slices.Sorted(maps.Keys(m.screen.view.ByName)) {
+			suggestions = append(suggestions, key+"=")
+			for _, r := range m.keep(m.screen.view.ByName[key].Kind).rows {
+				if name := rowName(r); name == clean(name) {
+					suggestions = append(suggestions, key+"="+name)
+				}
+			}
+		}
 		for _, key := range m.screen.view.Filters {
 			suggestions = append(suggestions, key+"=")
 		}
@@ -118,21 +127,42 @@ func (m *Model) filter(value string) tea.Cmd {
 	}
 
 	key, val = strings.TrimSpace(key), strings.TrimSpace(val)
-	if !slices.Contains(s.view.Filters, key) {
-		if len(s.view.Filters) == 0 {
+	by, byName := s.view.ByName[key]
+	if known := slices.Concat(slices.Sorted(maps.Keys(s.view.ByName)), s.view.Filters); !slices.Contains(known, key) {
+		if len(known) == 0 {
 			m.message = fmt.Sprintf("unknown filter %q: this screen has no API filters", key)
 		} else {
-			m.message = fmt.Sprintf("unknown filter %q; filters: %s", key, strings.Join(s.view.Filters, ", "))
+			m.message = fmt.Sprintf("unknown filter %q; filters: %s", key, strings.Join(known, ", "))
 		}
 		return nil
 	}
-	if s.filters == nil {
-		s.filters = map[string]string{}
+	apiKey, typed := key, ""
+	if byName {
+		apiKey, typed = by.Key, key+"="+val
+		if val != "" {
+			ids := m.idsNamed(by.Kind, val)
+			if m.keep(by.Kind).byID == nil {
+				m.message = "the " + by.Kind + " are not loaded yet, try again"
+				return nil
+			}
+			if len(ids) == 0 {
+				m.message = fmt.Sprintf("unknown %s %q", key, clean(val))
+				return nil
+			}
+			val = strings.Join(ids, ",")
+		}
 	}
+	if s.filters == nil {
+		s.filters, s.named = map[string]string{}, map[string]string{}
+	}
+	delete(s.named, apiKey)
 	if val == "" {
-		delete(s.filters, key)
+		delete(s.filters, apiKey)
 	} else {
-		s.filters[key] = val
+		s.filters[apiKey] = val
+		if byName {
+			s.named[apiKey] = typed
+		}
 	}
 	return m.reload()
 }

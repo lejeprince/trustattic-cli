@@ -28,11 +28,12 @@ var (
 )
 
 const help = ` :       go to a screen, such as :projects; :backups shop opens it in that project; tab completes
- /       filter the loaded rows; /key=value filters in the API
+ /       filter the loaded rows; /key=value filters in the API; /connection=name filters by a name
  1-9     switch to the numbered project and stay on the same kind of screen
  u       on the projects screen: use the project under the cursor
  Enter   open what is under the row, or its details
- d       details of the row
+ d       the details page of the row; Tab and Shift-Tab move over its links, Enter follows one, Esc goes back
+ o       the connection of the row
  y       the row as YAML
  s, S    sort by the next column, reverse the order
  Space   select the row; an action then works on all selected rows
@@ -95,7 +96,15 @@ func text(v any) string {
 }
 
 // cell is the field of a row as its column prints it; details and YAML keep the value of the API.
-func cell(r Row, c Column) string {
+func (m *Model) cell(r Row, c Column) string {
+	if c.Cell != nil {
+		return clean(c.Cell(m, r))
+	}
+	return fieldCell(r, c)
+}
+
+// fieldCell is the field of the row at the key of the column, made readable: a status without its prefix, the last part of a cloud id, a time in local time.
+func fieldCell(r Row, c Column) string {
 	full := text(lookup(r, c.Key))
 	switch {
 	case c.Status:
@@ -109,17 +118,14 @@ func cell(r Row, c Column) string {
 	return full
 }
 
-// details is a row as `key: value` lines, sorted by key. explain replaces the text of a field or adds a line.
-func details(r Row, explain map[string]string) string {
-	lines := make(map[string]string, len(r)+len(explain))
+// details is a row as `key: value` lines, sorted by key.
+func details(r Row) string {
+	lines := make(map[string]string, len(r))
 	for k, v := range r {
 		lines[clean(k)] = text(v)
 		if at, err := time.Parse(time.RFC3339, text(v)); err == nil {
 			lines[clean(k)] = at.Local().Format("2006-01-02 15:04:05 MST")
 		}
-	}
-	for k, v := range explain {
-		lines[clean(k)] = clean(v)
 	}
 	var b strings.Builder
 	for _, k := range slices.Sorted(maps.Keys(lines)) {
@@ -145,17 +151,20 @@ func statusColour(status string) lipgloss.Style {
 func (m *Model) cellText(r Row, j int) string {
 	s := &m.screen
 	if j == 0 && s.view.Use && text(r["slug"]) == m.project {
-		return cell(r, s.view.Columns[0]) + " *"
+		return m.cell(r, s.view.Columns[0]) + " *"
 	}
-	return cell(r, s.view.Columns[j])
+	return m.cell(r, s.view.Columns[j])
 }
 
 // tableLines draws the column header and the rows from the offset on, window lines at most, each inner columns wide.
+// The Extra columns are left out from the right until the table fits.
 func (m *Model) tableLines(rows []Row, window, inner int) []string {
 	s := &m.screen
 	titles := make([]string, len(s.view.Columns))
 	widths := make([]int, len(titles))
+	cols := make([]int, len(titles))
 	for i, c := range s.view.Columns {
+		cols[i] = i
 		titles[i] = c.Title
 		if i == s.sortCol && s.desc {
 			titles[i] += "▼"
@@ -170,12 +179,28 @@ func (m *Model) tableLines(rows []Row, window, inner int) []string {
 			widths[i] = min(widths[i], 40)
 		}
 	}
-	total := 2 + 2*(len(widths)-1)
+	total := 2 + 2*(len(cols)-1)
 	for _, w := range widths {
 		total += w
 	}
 	for total > inner {
-		widest := slices.Index(widths, slices.Max(widths))
+		last := len(cols) - 1
+		for last >= 0 && !s.view.Columns[cols[last]].Extra {
+			last--
+		}
+		if last < 0 {
+			break
+		}
+		total -= widths[cols[last]] + 2
+		cols = slices.Delete(cols, last, last+1)
+	}
+	for total > inner {
+		widest := cols[0]
+		for _, i := range cols {
+			if widths[i] > widths[widest] {
+				widest = i
+			}
+		}
 		if widths[widest] <= 4 {
 			break
 		}
@@ -184,8 +209,8 @@ func (m *Model) tableLines(rows []Row, window, inner int) []string {
 	}
 
 	head := "  "
-	for i, title := range titles {
-		head += fit(title, widths[i]) + "  "
+	for _, i := range cols {
+		head += fit(titles[i], widths[i]) + "  "
 	}
 	lines := []string{bold.Render(fit(head, inner))}
 	for i := s.offset; i < min(s.offset+window-1, len(rows)); i++ {
@@ -205,7 +230,7 @@ func (m *Model) tableLines(rows []Row, window, inner int) []string {
 				break
 			}
 		}
-		for j := range s.view.Columns {
+		for _, j := range cols {
 			line += fit(m.cellText(rows[i], j), widths[j]) + "  "
 		}
 		line = fit(line, inner)
@@ -217,11 +242,11 @@ func (m *Model) tableLines(rows []Row, window, inner int) []string {
 	return lines
 }
 
-// pairs is the filters as key=value, sorted by key.
-func pairs(filters map[string]string) []string {
+// pairs is the filters as key=value, sorted by key; a filter that was typed as a name is shown as it was typed.
+func pairs(filters, named map[string]string) []string {
 	out := make([]string, 0, len(filters))
 	for _, k := range slices.Sorted(maps.Keys(filters)) {
-		out = append(out, k+"="+filters[k])
+		out = append(out, cmp.Or(named[k], k+"="+filters[k]))
 	}
 	return out
 }

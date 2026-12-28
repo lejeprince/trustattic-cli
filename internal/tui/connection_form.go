@@ -124,7 +124,7 @@ func connectionForm(api client.ClientWithResponsesInterface) *Form {
 			if err := json.Unmarshal(body, &report); err != nil {
 				return "saved, but the check report is not readable: " + err.Error(), nil
 			}
-			return details(report, nil), nil
+			return details(report), nil
 		},
 	}
 }
