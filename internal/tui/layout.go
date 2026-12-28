@@ -2,12 +2,14 @@ package tui
 
 import (
 	"cmp"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/trustattic/trustattic-cli/internal/cli"
 )
 
 // layout is how many lines each part of the screen gets; body is the lines inside the table's frame.
@@ -150,12 +152,28 @@ func (m *Model) messageLine() string {
 	switch {
 	case m.message != "":
 		return " " + clean(m.message)
+	case m.next != nil && m.mode == modeList && m.pending == nil && m.form == nil && m.promptKind == 0:
+		// The key is not shown while text, a question, a form or the prompt has the keys.
+		// The message is cut before the key is.
+		key := "   <v> " + clean(m.next.label)
+		return " " + ansi.Truncate(clean(m.next.message), max(0, m.width-1-ansi.StringWidth(key)), "…") + key
 	case s.loaded && s.err != nil:
 		return " showing data from " + time.Since(s.loadedAt).Round(time.Second).String() + " ago, refresh failed: " + clean(s.err.Error())
 	case len(s.rows) >= maxRows && s.total > maxRows:
 		return " showing the first " + strconv.Itoa(maxRows) + " rows"
 	}
 	return ""
+}
+
+// canAdd tells whether n adds an item on this screen and the person may use it.
+func (m *Model) canAdd() bool {
+	v := m.screen.view
+	if v.Form != nil {
+		return !cli.ReadOnly() && m.permitted(v.Form.Create)
+	}
+	return slices.ContainsFunc(v.Actions, func(ra RowAction) bool {
+		return ra.Key == "n" && ra.Create && (!ra.Changes || !cli.ReadOnly()) && m.offered(ra)
+	})
 }
 
 // bodyLines are the lines inside the table's frame.
@@ -178,6 +196,8 @@ func (m *Model) bodyLines(l layout) []string {
 		return strings.Split(ansi.Wrap(" Failed: "+clean(s.err.Error())+"\n Retrying every "+m.interval().String()+".", inner, ""), "\n")
 	case !s.loaded:
 		return []string{" Loading…"}
+	case len(rows) == 0 && s.text == "" && len(s.filters) == 0 && m.canAdd():
+		return []string{fmt.Sprintf(" No %s here yet. Press n to add one.", strings.ToLower(clean(s.view.Title)))}
 	case len(rows) == 0:
 		return []string{" No rows."}
 	}

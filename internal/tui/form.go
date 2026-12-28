@@ -34,8 +34,18 @@ type Form struct {
 	Steps          func(r Row) []Step
 	// Check is the line under the form after step `answered` was answered; it may ask the API. Empty shows nothing.
 	Check func(ctx context.Context, project string, answers []string, answered int) string
-	// Submit sends the answers: a new item when r is nil, else the change of r. A report it returns is shown once the form is closed.
-	Submit func(ctx context.Context, project string, r Row, answers []string) (report string, err error)
+	// Submit sends the answers: a new item when r is nil, else the change of r.
+	Submit func(ctx context.Context, project string, r Row, answers []string) (Result, error)
+}
+
+// Result is what a submit tells the app besides that it worked.
+type Result struct {
+	// Report is shown once the form is closed.
+	Report string
+	// ID is the item that was saved; when it is set the message offers v to open its page.
+	ID string
+	// Note is added to the message.
+	Note string
 }
 
 // formState is a form that is open.
@@ -60,7 +70,7 @@ type checkMsg struct {
 
 // submitMsg is the end of a submit.
 type submitMsg struct {
-	report string
+	result Result
 	err    error
 }
 
@@ -176,8 +186,8 @@ func (m *Model) nextStep() tea.Cmd {
 	f.sending = true
 	row := f.row
 	return func() tea.Msg {
-		report, err := f.Submit(context.Background(), project, row, answers)
-		return submitMsg{report, err}
+		result, err := f.Submit(context.Background(), project, row, answers)
+		return submitMsg{result, err}
 	}
 }
 
@@ -199,10 +209,16 @@ func (m *Model) onSubmit(msg submitMsg) {
 		done = "created"
 	}
 	m.message = fmt.Sprintf("Done: %s %s", done, f.Noun)
+	if msg.result.Note != "" {
+		m.message += ". " + msg.result.Note
+	}
 	m.screen.lastAttempt = time.Time{}
 	m.closeForm()
-	if msg.report != "" {
-		m.showText(done+" "+f.Noun, msg.report)
+	if id, view := msg.result.ID, m.screen.view.Name; id != "" {
+		m.offer(m.message, "View "+f.Noun, func(m *Model) tea.Cmd { return m.openItem(itemRef{view: view, id: id}) })
+	}
+	if msg.result.Report != "" {
+		m.showText(done+" "+f.Noun, msg.result.Report)
 	}
 }
 

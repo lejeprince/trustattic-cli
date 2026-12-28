@@ -64,7 +64,7 @@ func connectionForm(api client.ClientWithResponsesInterface) *Form {
 				"  `trustattic connection keyless` prints these values.",
 				clean(setup.LaunchUrl), clean(setup.TemplateUrl), clean(setup.ExternalId), clean(setup.BrokerRoleArn))
 		},
-		Submit: func(ctx context.Context, project string, r Row, answers []string) (string, error) {
+		Submit: func(ctx context.Context, project string, r Row, answers []string) (Result, error) {
 			name, provider := answers[connName], connectionKind(r, answers)
 			var data *client.AccessData
 			values := map[string]string{}
@@ -80,7 +80,7 @@ func connectionForm(api client.ClientWithResponsesInterface) *Form {
 							err = pathErr.Err
 						}
 						if err != nil {
-							return "", fmt.Errorf("read %s: %w", strings.ToLower(c.Label), err)
+							return Result{}, fmt.Errorf("read %s: %w", strings.ToLower(c.Label), err)
 						}
 						value = string(content)
 					}
@@ -88,7 +88,7 @@ func connectionForm(api client.ClientWithResponsesInterface) *Form {
 				}
 				built, err := action.AccessData(provider, values)
 				if err != nil {
-					return "", err
+					return Result{}, err
 				}
 				data = &built
 			}
@@ -100,31 +100,45 @@ func connectionForm(api client.ClientWithResponsesInterface) *Form {
 			} else {
 				var id uuid.UUID
 				if id, err = rowID(r); err != nil {
-					return "", err
+					return Result{}, err
 				}
 				saved, err = action.UpdateConnection(ctx, api, project, id, client.ConnectionPutJSONRequestBody{Name: &name, AccessData: data})
 			}
 			if err != nil {
-				return "", err
+				return Result{}, err
 			}
 
+			var connection struct {
+				ID     uuid.UUID
+				Status string
+			}
+			unreadable := json.Unmarshal(saved, &connection)
+			saves := Result{}
+			if unreadable == nil && connection.ID != uuid.Nil {
+				saves.ID = connection.ID.String()
+			}
 			// The web form checks a keyless connection right after saving, to show whether the role works.
 			if values["role_arn"] == "" {
-				return "", nil
+				if connection.Status == "STATUS_PENDING" {
+					saves.Note = "Its access is being verified."
+				}
+				return saves, nil
 			}
-			var connection struct{ ID uuid.UUID }
-			if err := json.Unmarshal(saved, &connection); err != nil {
-				return "saved, but the connection is not readable: " + err.Error(), nil
+			if unreadable != nil {
+				return Result{Report: "saved, but the connection is not readable: " + unreadable.Error()}, nil
 			}
 			body, err := action.CheckConnection(ctx, api, project, connection.ID)
 			if err != nil {
-				return "saved, but the check did not run: " + err.Error(), nil
+				saves.Report = "saved, but the check did not run: " + err.Error()
+				return saves, nil
 			}
 			var report Row
 			if err := json.Unmarshal(body, &report); err != nil {
-				return "saved, but the check report is not readable: " + err.Error(), nil
+				saves.Report = "saved, but the check report is not readable: " + err.Error()
+				return saves, nil
 			}
-			return details(report), nil
+			saves.Report = details(report)
+			return saves, nil
 		},
 	}
 }

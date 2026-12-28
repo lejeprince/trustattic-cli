@@ -224,7 +224,7 @@ func connectionsView(api client.ClientWithResponsesInterface) View {
 		Joins: []Join{{Kind: "resources"}},
 		Form:  connectionForm(api),
 		Actions: []RowAction{
-			{Key: "c", Label: "check", Noun: "connection", Action: action.Get("connection.check"),
+			{Key: "c", Label: "check", Noun: "connection", Action: action.Get("connection.check"), Page: true,
 				Run: func(ctx context.Context, project string, r Row, _ []string) (string, error) {
 					id, err := rowID(r)
 					if err != nil {
@@ -314,7 +314,7 @@ func schedulesView(api client.ClientWithResponsesInterface) View {
 			{Title: "ISSUES", NoSort: true, Wide: true, Cell: func(_ *Model, r Row) string { return scheduleIssues(r) }},
 		},
 		Actions: []RowAction{
-			{Key: "r", Label: "run", Noun: "schedule", Action: action.Get("schedule.run"), Changes: true,
+			{Key: "r", Label: "run", Noun: "schedule", Action: action.Get("schedule.run"), Changes: true, Then: "View history",
 				Run: func(ctx context.Context, project string, r Row, _ []string) (string, error) {
 					id, err := rowID(r)
 					if err != nil {
@@ -443,7 +443,7 @@ func backupsView(api client.ClientWithResponsesInterface) View {
 		ByName:     map[string]Join{"connection": {"connections", "connection_id"}, "schedule": {"schedules", "schedule_id"}, "resource": {"resources", "resource_id"}},
 		Connection: func(_ *Model, r Row) string { return text(r["connection_id"]) },
 		Actions: []RowAction{
-			{Key: "r", Label: "restore", Noun: "backup", Action: action.Get("backup.restore"), Changes: true, Advanced: true,
+			{Key: "r", Label: "restore", Noun: "backup", Action: action.Get("backup.restore"), Changes: true, Advanced: true, Then: "View restores",
 				Unavailable: func(r Row) string { return action.NotRestorable(r) },
 				Run: func(ctx context.Context, project string, r Row, fields []string) (string, error) {
 					body, err := action.RestoreBody(fields)

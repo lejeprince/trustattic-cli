@@ -312,7 +312,7 @@ func TestKeys_Help(t *testing.T) {
 	m := start(t, 120, 40, newFakeView(1, rowNames).View)
 
 	typ(m, "?")
-	for _, word := range []string{"go to a screen", "filter", "details", "YAML", "sort", "back", "quit", "1-9", "use the project", "ctrl+r", "ctrl+e", "tab", ":backups shop"} {
+	for _, word := range []string{"go to a screen", "filter", "details", "YAML", "sort", "back", "quit", "1-9", "use the project", "ctrl+r", "ctrl+e", "tab", ":backups shop", "what comes next"} {
 		require.Contains(t, frame(m), word)
 	}
 	require.Equal(t, 1, strings.Count(frame(m), "n, e"), "each key is listed once")

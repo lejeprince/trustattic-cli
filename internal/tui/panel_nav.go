@@ -44,6 +44,7 @@ func (m *Model) openPage() tea.Cmd {
 
 // openItem opens the details page of one item, the way Enter opens a table: Esc comes back.
 func (m *Model) openItem(ref itemRef) tea.Cmd {
+	m.next = nil
 	m.back = append(m.back, entry{m.screen, m.project})
 	next := screen{view: m.views[slices.IndexFunc(m.views, func(v View) bool { return v.Name == ref.view })], sortCol: -1, panel: true, one: &ref}
 	m.gen++
