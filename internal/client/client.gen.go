@@ -288,8 +288,17 @@ type Backup struct {
 	CreatedAt time.Time           `json:"created_at"`
 
 	// CreatedInternally True for a backup Platform created, false for one found in the cloud
-	CreatedInternally bool               `json:"created_internally"`
-	Id                openapi_types.UUID `json:"id"`
+	CreatedInternally bool `json:"created_internally"`
+
+	// Held True while retention must keep the backup
+	Held bool `json:"held"`
+
+	// HeldAt When the hold was set. Absent unless held.
+	HeldAt *time.Time `json:"held_at,omitempty"`
+
+	// HoldReason Why the backup is held. Absent when none was given.
+	HoldReason *string            `json:"hold_reason,omitempty"`
+	Id         openapi_types.UUID `json:"id"`
 
 	// LastSeenAt When a scan of the connection last listed the backup. Absent until a scan has listed it.
 	LastSeenAt *time.Time `json:"last_seen_at,omitempty"`
@@ -1112,6 +1121,9 @@ type BackupCopyListResponse struct {
 // BackupCopyResponse One copy of a backup. A copy in a bucket is exported files, not a backup, and cannot be restored.
 type BackupCopyResponse = BackupCopy
 
+// BackupHoldResponse defines model for BackupHoldResponse.
+type BackupHoldResponse = Backup
+
 // BackupResponse defines model for BackupResponse.
 type BackupResponse struct {
 	Data []Backup `json:"data"`
@@ -1203,6 +1215,12 @@ type AccountRequest = AccountInput
 
 // BackupCopyRequest Where to copy a backup; bucket is required
 type BackupCopyRequest = BackupCopyInput
+
+// BackupHoldRequest defines model for BackupHoldRequest.
+type BackupHoldRequest struct {
+	// Reason Why the backup is held, shown to everyone who can view it
+	Reason *string `json:"reason,omitempty"`
+}
 
 // BackupRestoreRequest defines model for BackupRestoreRequest.
 type BackupRestoreRequest struct {
@@ -1368,8 +1386,11 @@ type BackupGetParams struct {
 	RunId        *[]openapi_types.UUID `form:"run_id,omitempty" json:"run_id,omitempty"`
 	BackupType   *[]string             `form:"backup_type,omitempty" json:"backup_type,omitempty"`
 	Status       *BackupStatus         `form:"status,omitempty" json:"status,omitempty"`
-	XAuthToken   AuthHeader            `json:"X-Auth-Token"`
-	XRequestID   *TracingHeader        `json:"X-Request-ID,omitempty"`
+
+	// Held true lists only held backups, false only backups that are not held.
+	Held       *bool          `form:"held,omitempty" json:"held,omitempty"`
+	XAuthToken AuthHeader     `json:"X-Auth-Token"`
+	XRequestID *TracingHeader `json:"X-Request-ID,omitempty"`
 }
 
 // BackupGetParamsPaginationOrderDirection defines parameters for BackupGet.
@@ -1383,6 +1404,24 @@ type BackupCopyGetParams struct {
 
 // BackupCopyPostParams defines parameters for BackupCopyPost.
 type BackupCopyPostParams struct {
+	XAuthToken AuthHeader     `json:"X-Auth-Token"`
+	XRequestID *TracingHeader `json:"X-Request-ID,omitempty"`
+}
+
+// BackupHoldDeleteParams defines parameters for BackupHoldDelete.
+type BackupHoldDeleteParams struct {
+	XAuthToken AuthHeader     `json:"X-Auth-Token"`
+	XRequestID *TracingHeader `json:"X-Request-ID,omitempty"`
+}
+
+// BackupHoldPutJSONBody defines parameters for BackupHoldPut.
+type BackupHoldPutJSONBody struct {
+	// Reason Why the backup is held, shown to everyone who can view it
+	Reason *string `json:"reason,omitempty"`
+}
+
+// BackupHoldPutParams defines parameters for BackupHoldPut.
+type BackupHoldPutParams struct {
 	XAuthToken AuthHeader     `json:"X-Auth-Token"`
 	XRequestID *TracingHeader `json:"X-Request-ID,omitempty"`
 }
@@ -1586,6 +1625,9 @@ type ProjectAccountPutJSONRequestBody = ProjectAccountPermissionsInput
 
 // BackupCopyPostJSONRequestBody defines body for BackupCopyPost for application/json ContentType.
 type BackupCopyPostJSONRequestBody = BackupCopyInput
+
+// BackupHoldPutJSONRequestBody defines body for BackupHoldPut for application/json ContentType.
+type BackupHoldPutJSONRequestBody BackupHoldPutJSONBody
 
 // BackupRestorePutJSONRequestBody defines body for BackupRestorePut for application/json ContentType.
 type BackupRestorePutJSONRequestBody BackupRestorePutJSONBody
@@ -1958,6 +2000,14 @@ type ClientInterface interface {
 	BackupCopyPostWithBody(ctx context.Context, projectSlug ProjectSlug, backupId BackupId, params *BackupCopyPostParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	BackupCopyPost(ctx context.Context, projectSlug ProjectSlug, backupId BackupId, params *BackupCopyPostParams, body BackupCopyPostJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// BackupHoldDelete request
+	BackupHoldDelete(ctx context.Context, projectSlug ProjectSlug, backupId BackupId, params *BackupHoldDeleteParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// BackupHoldPutWithBody request with any body
+	BackupHoldPutWithBody(ctx context.Context, projectSlug ProjectSlug, backupId BackupId, params *BackupHoldPutParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	BackupHoldPut(ctx context.Context, projectSlug ProjectSlug, backupId BackupId, params *BackupHoldPutParams, body BackupHoldPutJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// BackupRestorePutWithBody request with any body
 	BackupRestorePutWithBody(ctx context.Context, projectSlug ProjectSlug, backupId BackupId, params *BackupRestorePutParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2354,6 +2404,42 @@ func (c *Client) BackupCopyPostWithBody(ctx context.Context, projectSlug Project
 
 func (c *Client) BackupCopyPost(ctx context.Context, projectSlug ProjectSlug, backupId BackupId, params *BackupCopyPostParams, body BackupCopyPostJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewBackupCopyPostRequest(c.Server, projectSlug, backupId, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) BackupHoldDelete(ctx context.Context, projectSlug ProjectSlug, backupId BackupId, params *BackupHoldDeleteParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewBackupHoldDeleteRequest(c.Server, projectSlug, backupId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) BackupHoldPutWithBody(ctx context.Context, projectSlug ProjectSlug, backupId BackupId, params *BackupHoldPutParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewBackupHoldPutRequestWithBody(c.Server, projectSlug, backupId, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) BackupHoldPut(ctx context.Context, projectSlug ProjectSlug, backupId BackupId, params *BackupHoldPutParams, body BackupHoldPutJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewBackupHoldPutRequest(c.Server, projectSlug, backupId, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -3999,6 +4085,22 @@ func NewBackupGetRequest(server string, projectSlug ProjectSlug, params *BackupG
 
 		}
 
+		if params.Held != nil {
+
+			if queryFrag, err := runtime.StyleParamWithLocation("form", true, "held", runtime.ParamLocationQuery, *params.Held); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
 		queryURL.RawQuery = queryValues.Encode()
 	}
 
@@ -4144,6 +4246,149 @@ func NewBackupCopyPostRequestWithBody(server string, projectSlug ProjectSlug, ba
 	}
 
 	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithLocation("simple", false, "X-Auth-Token", runtime.ParamLocationHeader, params.XAuthToken)
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("X-Auth-Token", headerParam0)
+
+		if params.XRequestID != nil {
+			var headerParam1 string
+
+			headerParam1, err = runtime.StyleParamWithLocation("simple", false, "X-Request-ID", runtime.ParamLocationHeader, *params.XRequestID)
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("X-Request-ID", headerParam1)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewBackupHoldDeleteRequest generates requests for BackupHoldDelete
+func NewBackupHoldDeleteRequest(server string, projectSlug ProjectSlug, backupId BackupId, params *BackupHoldDeleteParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "project_slug", runtime.ParamLocationPath, projectSlug)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "backup_id", runtime.ParamLocationPath, backupId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/project/%s/backup/%s/hold", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithLocation("simple", false, "X-Auth-Token", runtime.ParamLocationHeader, params.XAuthToken)
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("X-Auth-Token", headerParam0)
+
+		if params.XRequestID != nil {
+			var headerParam1 string
+
+			headerParam1, err = runtime.StyleParamWithLocation("simple", false, "X-Request-ID", runtime.ParamLocationHeader, *params.XRequestID)
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("X-Request-ID", headerParam1)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewBackupHoldPutRequest calls the generic BackupHoldPut builder with application/json body
+func NewBackupHoldPutRequest(server string, projectSlug ProjectSlug, backupId BackupId, params *BackupHoldPutParams, body BackupHoldPutJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewBackupHoldPutRequestWithBody(server, projectSlug, backupId, params, "application/json", bodyReader)
+}
+
+// NewBackupHoldPutRequestWithBody generates requests for BackupHoldPut with any type of body
+func NewBackupHoldPutRequestWithBody(server string, projectSlug ProjectSlug, backupId BackupId, params *BackupHoldPutParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "project_slug", runtime.ParamLocationPath, projectSlug)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "backup_id", runtime.ParamLocationPath, backupId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/project/%s/backup/%s/hold", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
 	if err != nil {
 		return nil, err
 	}
@@ -5891,6 +6136,14 @@ type ClientWithResponsesInterface interface {
 
 	BackupCopyPostWithResponse(ctx context.Context, projectSlug ProjectSlug, backupId BackupId, params *BackupCopyPostParams, body BackupCopyPostJSONRequestBody, reqEditors ...RequestEditorFn) (*BackupCopyPostResp, error)
 
+	// BackupHoldDeleteWithResponse request
+	BackupHoldDeleteWithResponse(ctx context.Context, projectSlug ProjectSlug, backupId BackupId, params *BackupHoldDeleteParams, reqEditors ...RequestEditorFn) (*BackupHoldDeleteResp, error)
+
+	// BackupHoldPutWithBodyWithResponse request with any body
+	BackupHoldPutWithBodyWithResponse(ctx context.Context, projectSlug ProjectSlug, backupId BackupId, params *BackupHoldPutParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*BackupHoldPutResp, error)
+
+	BackupHoldPutWithResponse(ctx context.Context, projectSlug ProjectSlug, backupId BackupId, params *BackupHoldPutParams, body BackupHoldPutJSONRequestBody, reqEditors ...RequestEditorFn) (*BackupHoldPutResp, error)
+
 	// BackupRestorePutWithBodyWithResponse request with any body
 	BackupRestorePutWithBodyWithResponse(ctx context.Context, projectSlug ProjectSlug, backupId BackupId, params *BackupRestorePutParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*BackupRestorePutResp, error)
 
@@ -6469,6 +6722,59 @@ func (r BackupCopyPostResp) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r BackupCopyPostResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type BackupHoldDeleteResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *BackupHoldResponse
+	JSON401      *N401Unauthorized
+	JSON403      *N403Forbidden
+	JSON404      *N404NotFound
+	JSON500      *N500InternalServerError
+}
+
+// Status returns HTTPResponse.Status
+func (r BackupHoldDeleteResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r BackupHoldDeleteResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type BackupHoldPutResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *BackupHoldResponse
+	JSON401      *N401Unauthorized
+	JSON403      *N403Forbidden
+	JSON404      *N404NotFound
+	JSON409      *N409Conflict
+	JSON500      *N500InternalServerError
+}
+
+// Status returns HTTPResponse.Status
+func (r BackupHoldPutResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r BackupHoldPutResp) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -7201,6 +7507,32 @@ func (c *ClientWithResponses) BackupCopyPostWithResponse(ctx context.Context, pr
 		return nil, err
 	}
 	return ParseBackupCopyPostResp(rsp)
+}
+
+// BackupHoldDeleteWithResponse request returning *BackupHoldDeleteResp
+func (c *ClientWithResponses) BackupHoldDeleteWithResponse(ctx context.Context, projectSlug ProjectSlug, backupId BackupId, params *BackupHoldDeleteParams, reqEditors ...RequestEditorFn) (*BackupHoldDeleteResp, error) {
+	rsp, err := c.BackupHoldDelete(ctx, projectSlug, backupId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseBackupHoldDeleteResp(rsp)
+}
+
+// BackupHoldPutWithBodyWithResponse request with arbitrary body returning *BackupHoldPutResp
+func (c *ClientWithResponses) BackupHoldPutWithBodyWithResponse(ctx context.Context, projectSlug ProjectSlug, backupId BackupId, params *BackupHoldPutParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*BackupHoldPutResp, error) {
+	rsp, err := c.BackupHoldPutWithBody(ctx, projectSlug, backupId, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseBackupHoldPutResp(rsp)
+}
+
+func (c *ClientWithResponses) BackupHoldPutWithResponse(ctx context.Context, projectSlug ProjectSlug, backupId BackupId, params *BackupHoldPutParams, body BackupHoldPutJSONRequestBody, reqEditors ...RequestEditorFn) (*BackupHoldPutResp, error) {
+	rsp, err := c.BackupHoldPut(ctx, projectSlug, backupId, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseBackupHoldPutResp(rsp)
 }
 
 // BackupRestorePutWithBodyWithResponse request with arbitrary body returning *BackupRestorePutResp
@@ -8453,6 +8785,121 @@ func ParseBackupCopyPostResp(rsp *http.Response) (*BackupCopyPostResp, error) {
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest N500InternalServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseBackupHoldDeleteResp parses an HTTP response from a BackupHoldDeleteWithResponse call
+func ParseBackupHoldDeleteResp(rsp *http.Response) (*BackupHoldDeleteResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &BackupHoldDeleteResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest BackupHoldResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest N401Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest N403Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest N404NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest N500InternalServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseBackupHoldPutResp parses an HTTP response from a BackupHoldPutWithResponse call
+func ParseBackupHoldPutResp(rsp *http.Response) (*BackupHoldPutResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &BackupHoldPutResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest BackupHoldResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest N401Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest N403Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest N404NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest N409Conflict
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest N500InternalServerError

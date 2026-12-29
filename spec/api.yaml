@@ -107,6 +107,16 @@ components:
                     schema:
                         $ref: '#/components/schemas/BackupCopyInput'
             required: true
+        BackupHoldRequest:
+            content:
+                application/json:
+                    schema:
+                        properties:
+                            reason:
+                                description: Why the backup is held, shown to everyone who can view it
+                                type: string
+                        type: object
+            required: true
         BackupRestoreRequest:
             content:
                 application/json:
@@ -265,6 +275,12 @@ components:
                     schema:
                         $ref: '#/components/schemas/BackupCopy'
             description: Copy of a backup
+        BackupHoldResponse:
+            content:
+                application/json:
+                    schema:
+                        $ref: '#/components/schemas/Backup'
+            description: The backup with its hold
         BackupResponse:
             content:
                 application/json:
@@ -659,6 +675,16 @@ components:
                 created_internally:
                     description: True for a backup Platform created, false for one found in the cloud
                     type: boolean
+                held:
+                    description: True while retention must keep the backup
+                    type: boolean
+                held_at:
+                    description: When the hold was set. Absent unless held.
+                    format: date-time
+                    type: string
+                hold_reason:
+                    description: Why the backup is held. Absent when none was given.
+                    type: string
                 id:
                     format: uuid
                     type: string
@@ -714,6 +740,7 @@ components:
                 - provider_region
                 - created_internally
                 - restorable
+                - held
             type: object
         BackupCopy:
             description: One copy of a backup. A copy in a bucket is exported files, not a backup, and cannot be restored.
@@ -2276,6 +2303,11 @@ paths:
                   name: status
                   schema:
                     $ref: '#/components/schemas/BackupStatus'
+                - description: true lists only held backups, false only backups that are not held.
+                  in: query
+                  name: held
+                  schema:
+                    type: boolean
             responses:
                 "200":
                     $ref: '#/components/responses/BackupResponse'
@@ -2337,6 +2369,57 @@ paths:
                 "500":
                     $ref: '#/components/responses/500InternalServerError'
             summary: Copy backup to a bucket
+            tags:
+                - backup
+    /project/{project_slug}/backup/{backup_id}/hold:
+        delete:
+            description: Retention treats the backup like any other from its next run. Releasing a backup that is not held returns it unchanged. A stale hold on a DELETED backup can also be released.
+            operationId: BackupHoldDelete
+            parameters:
+                - $ref: '#/components/parameters/AuthHeader'
+                - $ref: '#/components/parameters/TracingHeader'
+                - $ref: '#/components/parameters/ProjectSlug'
+                - $ref: '#/components/parameters/BackupId'
+            responses:
+                "200":
+                    $ref: '#/components/responses/BackupHoldResponse'
+                "401":
+                    $ref: '#/components/responses/401Unauthorized'
+                "403":
+                    $ref: '#/components/responses/403Forbidden'
+                "404":
+                    $ref: '#/components/responses/404NotFound'
+                "500":
+                    $ref: '#/components/responses/500InternalServerError'
+            summary: Release the hold of a backup
+            tags:
+                - backup
+        put:
+            description: |
+                A held backup is not deleted by retention, in any status, until it is released. Holding a held backup changes only its reason.
+                The hold does not lock the snapshot in the cloud account.
+            operationId: BackupHoldPut
+            parameters:
+                - $ref: '#/components/parameters/AuthHeader'
+                - $ref: '#/components/parameters/TracingHeader'
+                - $ref: '#/components/parameters/ProjectSlug'
+                - $ref: '#/components/parameters/BackupId'
+            requestBody:
+                $ref: '#/components/requestBodies/BackupHoldRequest'
+            responses:
+                "200":
+                    $ref: '#/components/responses/BackupHoldResponse'
+                "401":
+                    $ref: '#/components/responses/401Unauthorized'
+                "403":
+                    $ref: '#/components/responses/403Forbidden'
+                "404":
+                    $ref: '#/components/responses/404NotFound'
+                "409":
+                    $ref: '#/components/responses/409Conflict'
+                "500":
+                    $ref: '#/components/responses/500InternalServerError'
+            summary: Hold a backup
             tags:
                 - backup
     /project/{project_slug}/backup/{backup_id}/restore:
