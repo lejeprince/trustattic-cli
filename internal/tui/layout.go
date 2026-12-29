@@ -13,7 +13,7 @@ import (
 )
 
 // layout is how many lines each part of the screen gets; body is the lines inside the table's frame.
-type layout struct{ header, prompt, tabs, body int }
+type layout struct{ header, prompt, body int }
 
 // layout gives the header six lines, or one on a small terminal; the frame, the breadcrumbs and the message line are always there.
 func (m *Model) layout() layout {
@@ -24,12 +24,9 @@ func (m *Model) layout() layout {
 		l.header = 1
 	}
 	if m.promptKind != 0 {
-		l.prompt = 3
+		l.prompt = len(m.promptLines()) + 2
 	}
-	if m.tabs() != nil && m.height >= 12 {
-		l.tabs = 1
-	}
-	l.body = max(1, m.height-l.header-l.prompt-l.tabs-4)
+	l.body = max(1, m.height-l.header-l.prompt-4)
 	return l
 }
 
@@ -251,10 +248,7 @@ func (m *Model) frame() string {
 	l := m.layout()
 	lines := m.headerLines(l.header)
 	if l.prompt > 0 {
-		lines = append(lines, boxed("", []string{m.input.View()}, m.width, l.prompt)...)
-	}
-	if l.tabs > 0 {
-		lines = append(lines, m.tabLine())
+		lines = append(lines, boxed("", m.promptLines(), m.width, l.prompt)...)
 	}
 	table := boxed(m.tableTitle(), m.bodyLines(l), m.width, l.body+2)
 	if box := m.dialog(); box != nil && m.mode != modeText && !m.screen.panel {

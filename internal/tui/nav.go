@@ -11,7 +11,6 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 	"github.com/trustattic/trustattic-cli/internal/action"
 	"github.com/trustattic/trustattic-cli/internal/client"
 	"golang.org/x/sync/errgroup"
@@ -28,65 +27,8 @@ func linkTo(key, label, screen, filter, field string) Link {
 	return Link{key, label, func(r Row) Target { return Target{Screen: screen, Scope: map[string]string{filter: text(r[field])}} }}
 }
 
-// projectTabs are the screens of a project in the order of the web's menu, and globalTabs those that belong to none.
-var (
-	projectTabs = []string{"home", "connections", "resources", "schedules", "backups", "restores", "notifications", "activity", "members"}
-	globalTabs  = []string{"projects", "accounts"}
-)
-
-// tabOf is the tab a screen belongs to.
-func tabOf(view string) string {
-	switch view {
-	case "runs":
-		return "schedules"
-	case "copies":
-		return "backups"
-	case "tokens":
-		return "accounts"
-	}
-	return view
-}
-
-// tabs are the tabs next to the screen on show; none for a screen that is on no tab.
-func (m *Model) tabs() []string {
-	current := tabOf(m.screen.view.Name)
-	for _, tabs := range [][]string{projectTabs, globalTabs} {
-		if slices.Contains(tabs, current) {
-			return slices.DeleteFunc(slices.Clone(tabs), func(name string) bool { return m.viewIndex(name) < 0 })
-		}
-	}
-	return nil
-}
-
 func (m *Model) viewIndex(name string) int {
 	return slices.IndexFunc(m.views, func(v View) bool { return v.Name == name })
-}
-
-// tabLine is the tabs with the one on show in reverse; it scrolls so that the current tab is seen.
-func (m *Model) tabLine() string {
-	current := tabOf(m.screen.view.Name)
-	line, end := " ", 0
-	for _, name := range m.tabs() {
-		title := m.views[m.viewIndex(name)].Title
-		if name == current {
-			line += reverse.Render(" " + title + " ")
-			end = ansi.StringWidth(line)
-		} else {
-			line += " " + title + " "
-		}
-		line += " "
-	}
-	return ansi.Cut(line, max(0, end-m.width), max(m.width, end))
-}
-
-// moveTab opens the next or the previous tab. Esc then goes to the home of the project, not through the tabs.
-func (m *Model) moveTab(by int) tea.Cmd {
-	tabs := m.tabs()
-	if tabs == nil {
-		return nil
-	}
-	i := slices.Index(tabs, tabOf(m.screen.view.Name))
-	return m.switchTo(m.project, tabs[(i+by+len(tabs))%len(tabs)])
 }
 
 // screensAbove are the screens over a screen nothing was opened from: the projects, and the home of the project.

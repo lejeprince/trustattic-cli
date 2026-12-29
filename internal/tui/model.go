@@ -593,10 +593,6 @@ func (m *Model) onKey(msg tea.KeyPressMsg) tea.Cmd {
 		default:
 			m.message = "this is the first screen: :q or ctrl+c quits"
 		}
-	case "tab", "right":
-		return m.moveTab(1)
-	case "shift+tab", "left":
-		return m.moveTab(-1)
 	case "f":
 		if len(s.view.Picks) == 0 {
 			m.message = "this screen has no filters, / searches its rows"

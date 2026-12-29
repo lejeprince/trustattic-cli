@@ -33,7 +33,7 @@ func TestScreen_LooksLikeK9s(t *testing.T) {
 	for _, want := range []string{"Project: shop", "Account: jane@example.com", "Access:", "API:     ok", "Version: test", "<1> acme", "<2> shop", "<enter>", "Resources", "<c>", "Check"} {
 		require.Contains(t, h, want)
 	}
-	require.Len(t, strings.Split(h, "\n"), 7, "the header and the tabs")
+	require.Len(t, strings.Split(h, "\n"), 6, "the header")
 	require.Contains(t, title(m), " Connections(shop)[1] ")
 	require.Contains(t, footer(m), "<connections>")
 

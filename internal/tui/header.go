@@ -49,9 +49,9 @@ func (m *Model) menu() (keys, off []menuKey) {
 		keys = append(keys, menuKey{key, label})
 	}
 	rows := m.visible()
-	keys = []menuKey{{"enter", cmp.Or(s.view.OpenLabel, "Details")}, {"esc", "Back"}}
+	keys = []menuKey{{"enter", cmp.Or(s.view.OpenLabel, "Details")}, {"esc", "Back"}, {":", "Go to"}}
 	if s.panel {
-		keys = []menuKey{{"esc", "Back"}, {"up/down", "Links"}}
+		keys = []menuKey{{"esc", "Back"}, {":", "Go to"}, {"up/down", "Links"}}
 		if s.focus > 0 {
 			keys = append(keys, menuKey{"enter", "Follow"})
 		}
@@ -103,7 +103,7 @@ func (m *Model) menu() (keys, off []menuKey) {
 	if s.view.OpenLabel != "" {
 		keys = append(keys, menuKey{"d", "Details"})
 	}
-	return append(keys, menuKey{"y", "YAML"}, menuKey{"/", "Search"}, menuKey{":", "Go to"}, menuKey{"s", "Sort"}, menuKey{"?", "Help"}), off
+	return append(keys, menuKey{"y", "YAML"}, menuKey{"/", "Search"}, menuKey{"s", "Sort"}, menuKey{"?", "Help"}), off
 }
 
 // headerLines is the header, n lines: the info on the left, the project numbers in the middle and the keys on the right.

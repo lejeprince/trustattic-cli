@@ -84,14 +84,13 @@ and are shown whole.
 
 ## The app
 
-`trustattic` without a command opens the app on the Home of your project: one row for each section, with its state and what is in it, and one line that says whether the project is protected. It looks like k9s: a header with the keys that work now, a bar with the sections, a framed table, and breadcrumbs.
+`trustattic` without a command opens the app on the Home of your project: one row for each section, with its state and what is in it, and one line that says whether the project is protected. It looks like k9s: a header with the keys that work now, a framed table, and breadcrumbs.
 
 | Key | Does |
 |---|---|
 | `Enter` | opens the details of the row; on Home it opens the section |
 | `Esc`, `q` | goes back to the screen before; `:q` and `ctrl+c` quit |
-| `Tab`, `Shift-Tab`, left and right | the next or the previous section |
-| `:` | goes to a screen: `:resources`, or `:backups shop-dev` for another project; `Tab` completes |
+| `:` | goes to a screen: `:resources`, or `:backups shop-dev` for another project. The names are shown and narrow as you type; `Enter` opens the completed one, `Tab` completes it to type on |
 | `1` to `9` | switches to the numbered project |
 | `R`, `B`, `T`, `H`, `P` | the resources, backups, restores, run history or copies of the row |
 | `f` | filters by type, connection, region, tag or status, picked from lists |

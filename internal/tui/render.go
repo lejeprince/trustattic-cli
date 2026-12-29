@@ -31,8 +31,8 @@ var (
 const help = ` Moving around
  Enter        the details of the row; on Home, on projects and on accounts it opens the row
  Esc, q       back to the screen before; first it clears the selection and the filter
- Tab, right   the next section, as in the bar over the table; Shift-Tab, left for the one before
- :            go to a screen, such as :resources; :backups shop opens it in that project; tab completes
+ :            go to a screen, such as :resources; the names are shown while you type, Tab completes, Enter opens
+              :backups shop opens the screen in that project; :q quits
  1-9          switch to the numbered project and stay on the same kind of screen
 
  What belongs to the row, in a table and on its details
