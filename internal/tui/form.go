@@ -554,6 +554,10 @@ func (f *formState) above(width, most int) []string {
 	}
 	var lines []string
 	for _, line := range strings.Split(f.about.Text, "\n") {
+		if link, ok := strings.CutPrefix(line, bare); ok {
+			lines = append(lines, linkLines(link, width)...)
+			continue
+		}
 		// A line that wraps keeps its indent.
 		rest := strings.TrimLeft(line, " ")
 		indent := " " + line[:len(line)-len(rest)]
@@ -562,7 +566,12 @@ func (f *formState) above(width, most int) []string {
 		}
 	}
 	if len(lines) > most {
-		lines = append(lines[:max(0, most-1)], faint.Render(" … make the window taller to read the rest"))
+		lines = lines[:max(0, most-1)]
+		// A part of a link is worse than none.
+		for len(lines) > 0 && strings.HasPrefix(lines[len(lines)-1], bare) {
+			lines = lines[:len(lines)-1]
+		}
+		lines = append(lines, faint.Render(" … make the window taller to read the rest"))
 	}
 	return append(lines, "")
 }

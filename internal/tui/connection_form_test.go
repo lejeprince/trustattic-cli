@@ -421,3 +421,62 @@ func TestConnectionPage_SaysWhenTheRoleSetupCannotBeRead(t *testing.T) {
 
 	require.Contains(t, frame(m), "Could not read the keyless setup")
 }
+
+// longLink is a link that does not fit one line.
+var longLink = "https://console.example/launch?" + strings.Repeat("param_Name=some%20value&", 14) + "end=1"
+
+func withLongLink(f *fake) {
+	withRefusedRole(f)
+	body := strings.Replace(keylessBody, "https://console.example/launch?stack=1", longLink, 1)
+	f.routes["/project/p/connection/keyless"] = body
+	f.routes["/project/shop/connection/keyless"] = body
+}
+
+// selected is what a selection of the lines that hold the link gives, without its line breaks.
+func selected(m *Model) string {
+	lines := frameLines(m)
+	first := slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, "https://console.example/launch?") })
+	if first < 0 {
+		return ""
+	}
+	var out string
+	for _, line := range lines[first:] {
+		// A line that stops before the edge could be copied with spaces after it.
+		if !strings.HasSuffix(line, "end=1") && len(line) != m.width {
+			return "a short line: " + line
+		}
+		out += line
+		if strings.HasSuffix(line, "end=1") {
+			break
+		}
+	}
+	return out
+}
+
+func TestKeylessLink_CanBeSelectedWhole(t *testing.T) {
+	for _, size := range []tea.WindowSizeMsg{{Width: 160, Height: 40}, {Width: 80, Height: 24}} {
+		m, _ := connectionsApp(t, withLongLink)
+		send(m, size)
+		newConnection(t, m, "aws", "prod")
+		choose(t, m, keyless)
+		require.Equal(t, longLink, selected(m), "the form at %d columns", size.Width)
+		require.Contains(t, frame(m), "2. Copy the role ARN")
+		require.Contains(t, frame(m), "Such as arn:aws:iam", "the question stays in sight")
+		requireFits(t, m, size.Width, size.Height)
+	}
+
+	m, _ := connectionsApp(t, withLongLink)
+	send(m, tea.WindowSizeMsg{Width: 160, Height: 40})
+	typ(m, "d")
+	require.Equal(t, longLink, selected(m), "the page of a refused connection")
+}
+
+func TestKeylessLink_IsNeverShownInPart(t *testing.T) {
+	m, _ := connectionsApp(t, withLongLink)
+	send(m, tea.WindowSizeMsg{Width: 60, Height: 16})
+	newConnection(t, m, "aws", "prod")
+	choose(t, m, keyless)
+
+	require.NotContains(t, frame(m), "https://console.example")
+	require.Contains(t, frame(m), "make the window taller")
+}

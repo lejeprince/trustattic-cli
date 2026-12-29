@@ -239,6 +239,9 @@ func (m *Model) renderPage(width int) (lines []string, at []int) {
 			}
 			lines = append(lines, line)
 		}
+		if l.stop != nil && l.stop.link != "" {
+			lines = append(lines, linkLines(l.stop.link, m.width)...)
+		}
 	}
 	return lines, at
 }
@@ -339,6 +342,9 @@ func (m *Model) pageBody() []string {
 	switch {
 	case s.loaded:
 		lines := strings.Split(m.viewport.View(), "\n")
+		for i := range lines {
+			lines[i] = strings.TrimRight(lines[i], " ")
+		}
 		for _, line := range m.textDialog() {
 			lines = append(lines, " "+line)
 		}

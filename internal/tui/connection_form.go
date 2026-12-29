@@ -70,11 +70,14 @@ func keylessAbout(ctx context.Context, api client.ClientWithResponsesInterface, 
 	return About{Link: setup.LaunchUrl, Text: strings.Join([]string{
 		bold.Render("1. Create the role in your AWS account"),
 		"   " + hyperlink("Open AWS and create the role", setup.LaunchUrl) + "   ctrl+o opens the link, ctrl+y copies it",
+		"   Or select the whole link and open it on any computer:",
+		bare + clean(setup.LaunchUrl),
+		bold.Render("2. Copy the role ARN") + " from the Outputs tab of the stack once it is created",
+		"",
 		"   The role lets Trustattic list instances, databases and their backups, create images and snapshots, and restore from them. No keys are stored.",
 		"   " + faint.Render("By hand instead: create a stack from ") + hyperlink("the CloudFormation template", setup.TemplateUrl) + faint.Render(", with a role name that starts with TrustatticAccess, and"),
 		"   " + faint.Render("External ID      ") + clean(setup.ExternalId),
 		"   " + faint.Render("Broker role ARN  ") + clean(setup.BrokerRoleArn),
-		bold.Render("2. Copy the role ARN") + " from the Outputs tab of the stack once it is created",
 	}, "\n")}
 }
 

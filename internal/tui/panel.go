@@ -223,7 +223,7 @@ func (m *Model) roleFix() page {
 		p.add("", "In AWS, edit the trust policy of the role: it must trust this broker role and require this External ID. Then press c here to check again", nil)
 		p.add("Broker role ARN", rel.keyless.BrokerRoleArn, &stop{copy: rel.keyless.BrokerRoleArn})
 		p.add("External ID", rel.keyless.ExternalId, &stop{copy: rel.keyless.ExternalId})
-		p.add("Role is gone", "Create it again in AWS", &stop{link: rel.keyless.LaunchUrl})
+		p.add("Role is gone", "Create it again in AWS, or select the whole link and open it on any computer:", &stop{link: rel.keyless.LaunchUrl})
 		p.add("", "If the new role has another ARN, press e and give it as the new credentials", nil)
 	}
 	return p

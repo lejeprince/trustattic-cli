@@ -18,7 +18,9 @@ type layout struct{ header, prompt, tabs, body int }
 // layout gives the header six lines, or one on a small terminal; the frame, the breadcrumbs and the message line are always there.
 func (m *Model) layout() layout {
 	l := layout{header: 6}
-	if m.compact || m.width < 80 || m.height < 20 {
+	// A link in full needs the lines of the header on a common terminal.
+	long := m.form != nil && m.form.about.Link != "" && m.height < 30
+	if m.compact || long || m.width < 80 || m.height < 20 {
 		l.header = 1
 	}
 	if m.promptKind != 0 {
@@ -52,6 +54,10 @@ func boxed(title string, lines []string, width, height int) []string {
 	left := (inner - ansi.StringWidth(title)) / 2
 	out := []string{"┌" + strings.Repeat("─", left) + title + strings.Repeat("─", inner-left-ansi.StringWidth(title)) + "┐"}
 	for i := range max(0, height-2) {
+		if line, ok := strings.CutPrefix(at(lines, i), bare); ok {
+			out = append(out, strings.TrimRight(line, " "))
+			continue
+		}
 		out = append(out, "│"+fit(at(lines, i), inner)+"│")
 	}
 	return append(out, "└"+strings.Repeat("─", inner)+"┘")
