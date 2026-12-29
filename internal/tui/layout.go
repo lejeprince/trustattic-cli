@@ -191,14 +191,17 @@ func (m *Model) messageLine() string {
 	return ""
 }
 
-// canAdd tells whether n adds an item on this screen and the person may use it.
-func (m *Model) canAdd() bool {
+// canAdd tells whether n adds an item on this screen now.
+func (m *Model) canAdd() bool { return !cli.ReadOnly() && m.mayAdd() }
+
+// mayAdd tells whether n adds an item on this screen and the person has the permission.
+func (m *Model) mayAdd() bool {
 	v := m.screen.view
 	if v.Form != nil {
-		return !cli.ReadOnly() && m.permitted(v.Form.Create)
+		return m.permitted(v.Form.Create)
 	}
 	return slices.ContainsFunc(v.Actions, func(ra RowAction) bool {
-		return ra.Key == "n" && ra.Create && (!ra.Changes || !cli.ReadOnly()) && m.offered(ra)
+		return ra.Key == "n" && ra.Create && m.offered(ra)
 	})
 }
 

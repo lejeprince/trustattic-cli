@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -282,7 +284,7 @@ func TestForm_EscLeavesAndRestoresTheInput(t *testing.T) {
 func TestForm_RefusedInReadOnlyMode(t *testing.T) {
 	t.Setenv("TRUSTATTIC_READONLY", "1")
 	m, platform := connectionsApp(t, forms)
-	require.NotContains(t, keysOf(m), "<n> New")
+	require.Contains(t, keysOf(m), "<n> New (read-only)")
 
 	typ(m, "n")
 
@@ -369,4 +371,53 @@ func connectionsApp(t *testing.T, setup func(*fake)) (*Model, *fake) {
 	m, platform := startAppWith(t, "shop", setup)
 	goTo(m, "connections")
 	return m, platform
+}
+
+// withRefusedRole makes the last check of the connection say that AWS refused the role.
+func withRefusedRole(f *fake) {
+	forms(f)
+	f.routes["/project/shop/connection/keyless"] = keylessBody
+	f.routes["/project/p/connection"] = list(`{"id":"` + connID + `","name":"prod-aws","provider_kind":"aws","status":"STATUS_FAILED","status_details":{"error":"operation error STS: AssumeRole, StatusCode: 403, api error AccessDenied: not authorized to perform: sts:AssumeRole"}}`)
+}
+
+func TestConnectionPage_ARefusedRoleSaysHowToFixIt(t *testing.T) {
+	var opened string
+	old := openURL
+	openURL = func(link string) error { opened = link; return nil }
+	t.Cleanup(func() { openURL = old })
+	m, platform := connectionsApp(t, withRefusedRole)
+
+	typ(m, "d")
+
+	for _, want := range []string{"How to fix", "arn:aws:iam::111122223333:role/TrustatticBroker", "ext-77", "Create it again in AWS"} {
+		require.Contains(t, frame(m), want)
+	}
+	require.Contains(t, m.View().Content, "\x1b]8;", "the link can be clicked")
+	require.Contains(t, keysOf(m), "<ctrl-o> Open the link")
+	send(m, tea.KeyPressMsg{Code: 'o', Mod: tea.ModCtrl})
+	require.Equal(t, "https://console.example/launch?stack=1", opened)
+	send(m, tea.KeyPressMsg{Code: 'y', Mod: tea.ModCtrl})
+	require.Contains(t, footer(m), "copied")
+	require.Empty(t, platform.changes())
+}
+
+func TestConnectionPage_AnotherFailureShowsNoRoleFix(t *testing.T) {
+	m, platform := connectionsApp(t, withRejectedConnection)
+
+	typ(m, "d")
+
+	require.NotContains(t, frame(m), "How to fix")
+	require.False(t, slices.ContainsFunc(platform.requests(), func(r request) bool { return strings.HasSuffix(r.Path, "/keyless") }))
+}
+
+func TestConnectionPage_SaysWhenTheRoleSetupCannotBeRead(t *testing.T) {
+	m, _ := connectionsApp(t, func(f *fake) {
+		withRefusedRole(f)
+		delete(f.routes, "/project/p/connection/keyless")
+		delete(f.routes, "/project/shop/connection/keyless")
+	})
+
+	typ(m, "d")
+
+	require.Contains(t, frame(m), "Could not read the keyless setup")
 }

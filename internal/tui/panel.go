@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/trustattic/trustattic-cli/internal/action"
+	"github.com/trustattic/trustattic-cli/internal/client"
 )
 
 // itemRef names one item of a screen: the view, its id, and the API filters that narrow the search for it in a list.
@@ -26,11 +27,14 @@ type related struct {
 	total  int
 	err    error
 	loaded bool
+	// keyless is the role a connection needs, read for one whose role cannot be assumed.
+	keyless client.ConnectionKeylessSetup
 }
 
-// stop is what Tab can stop on and Enter acts on: a value to copy, a table to open, or an item to open.
+// stop is what Tab can stop on and Enter acts on: a value to copy, a web link, a table to open, or an item to open.
 type stop struct {
 	copy  string
+	link  string
 	table *Target
 	item  *itemRef
 }
@@ -195,9 +199,32 @@ func (m *Model) connectionPage(r Row) page {
 			p.add("", line, nil)
 		}
 	}
+	if roleRefused(text(report["error"])) {
+		p = append(p, m.roleFix()...)
+	}
 	if access := accessLines(report); len(access) > 0 {
 		p.section("Access")
 		p = append(p, access...)
+	}
+	return p
+}
+
+// roleFix is what to do in AWS when the role of a keyless connection cannot be assumed.
+func (m *Model) roleFix() page {
+	var p page
+	p.section("How to fix")
+	rel := m.screen.related
+	switch {
+	case rel == nil || !rel.loaded:
+		p.add("", "Loading...", nil)
+	case rel.err != nil:
+		p.add("", "Could not read the keyless setup: "+rel.err.Error(), nil)
+	default:
+		p.add("", "In AWS, edit the trust policy of the role: it must trust this broker role and require this External ID. Then press c here to check again", nil)
+		p.add("Broker role ARN", rel.keyless.BrokerRoleArn, &stop{copy: rel.keyless.BrokerRoleArn})
+		p.add("External ID", rel.keyless.ExternalId, &stop{copy: rel.keyless.ExternalId})
+		p.add("Role is gone", "Create it again in AWS", &stop{link: rel.keyless.LaunchUrl})
+		p.add("", "If the new role has another ARN, press e and give it as the new credentials", nil)
 	}
 	return p
 }
@@ -585,6 +612,12 @@ func (m *Model) restoreConnection(r Row) string {
 	return ""
 }
 
+// roleRefused tells whether the error of a check says that AWS did not let Trustattic assume the role.
+func roleRefused(failure string) bool {
+	lower := strings.ToLower(failure)
+	return strings.Contains(failure, "sts:AssumeRole") && (strings.Contains(lower, "accessdenied") || strings.Contains(lower, "not authorized"))
+}
+
 // checkSummary is the one-line result of a check report, and the lines that explain it.
 func checkSummary(name string, report map[string]any) (string, []string) {
 	issues := checkIssues(report)
@@ -608,8 +641,7 @@ func checkSummary(name string, report map[string]any) (string, []string) {
 
 	var lines []string
 	if failure := text(report["error"]); failure != "" {
-		lower := strings.ToLower(failure)
-		if strings.Contains(failure, "sts:AssumeRole") && (strings.Contains(lower, "accessdenied") || strings.Contains(lower, "not authorized")) {
+		if roleRefused(failure) {
 			lines = append(lines, "Trustattic can't assume the role. The role must trust the Trustattic broker role and require this project's ID as the External ID")
 		}
 		lines = append(lines, failure)

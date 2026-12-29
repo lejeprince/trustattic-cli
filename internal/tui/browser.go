@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"runtime"
 
+	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 )
 
@@ -29,6 +30,16 @@ func openInBrowser(link string) error {
 		return fmt.Errorf("%s: %w", name, err)
 	}
 	return nil
+}
+
+func (m *Model) openLink(link string) tea.Cmd {
+	m.message = "opening the link in your browser"
+	return func() tea.Msg { return linkMsg{openURL(link)} }
+}
+
+func (m *Model) copyLink(link string) tea.Cmd {
+	m.message = "the link is copied to the clipboard"
+	return tea.SetClipboard(link)
 }
 
 // hyperlink is a label a terminal with links opens on a click.

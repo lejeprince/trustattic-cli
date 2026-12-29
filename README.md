@@ -102,7 +102,7 @@ and are shown whole.
 
 A schedule is made in a form: the resources by filters (Smart Select), by picking them, or all of the project; hourly, daily, weekly, monthly or a cron expression, with the next runs in UTC; and how long backups are kept. The form counts the resources the filters match while you pick.
 
-A details page shows the item in words, with its links marked `›`: up and down move over them and `Enter` opens one. The page of a resource lists its latest backups. After an action the message line offers `v` to open what comes next, such as the history of a schedule you ran.
+A details page shows the item in words, with its links marked `›`: up and down move over them and `Enter` opens one. The page of a resource lists its latest backups, and the page of a keyless connection whose role AWS refuses shows how to fix the role. In read-only mode the keys that change something are greyed out. After an action the message line offers `v` to open what comes next, such as the history of a schedule you ran.
 
 ## Schedules
 

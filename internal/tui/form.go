@@ -401,14 +401,11 @@ func (m *Model) onFormKey(msg tea.KeyPressMsg) tea.Cmd {
 		}
 	case "ctrl+o":
 		if f.about.Link != "" {
-			link := f.about.Link
-			m.message = "opening the link in your browser"
-			return func() tea.Msg { return linkMsg{openURL(link)} }
+			return m.openLink(f.about.Link)
 		}
 	case "ctrl+y":
 		if f.about.Link != "" {
-			m.message = "the link is copied to the clipboard"
-			return tea.SetClipboard(f.about.Link)
+			return m.copyLink(f.about.Link)
 		}
 	}
 	f.err = ""

@@ -20,6 +20,7 @@ import (
 type relatedMsg struct {
 	project, key string
 	page         Page
+	keyless      client.ConnectionKeylessSetup
 	err          error
 }
 
@@ -102,7 +103,7 @@ func readItem(ctx context.Context, api client.ClientWithResponsesInterface, proj
 	return row, nil
 }
 
-// readRelated reads what the page of the row shows besides it, once for each row: the latest backups of a resource, the resources a schedule selects, the backup of a restore that has no source resource.
+// readRelated reads what the page of the row shows besides it, once for each row: the latest backups of a resource, the resources a schedule selects, the backup of a restore that has no source resource, the role a refused keyless connection needs.
 func (m *Model) readRelated() tea.Cmd {
 	s := &m.screen
 	row, ok := m.pageRow()
@@ -116,6 +117,15 @@ func (m *Model) readRelated() tea.Cmd {
 	api, project := m.api, m.project
 	var read func(ctx context.Context) (Page, error)
 	switch id := text(row["id"]); s.view.Name {
+	case "connections":
+		if !roleRefused(text(asMap(row["status_details"])["error"])) {
+			return nil
+		}
+		s.related = &related{key: key}
+		return func() tea.Msg {
+			setup, err := action.KeylessSetup(context.Background(), api, project, "aws")
+			return relatedMsg{project: project, key: key, keyless: setup, err: err}
+		}
 	case "resources":
 		filters := map[string]string{"resource_id": id}
 		read = func(ctx context.Context) (Page, error) {
@@ -155,7 +165,7 @@ func (m *Model) readRelated() tea.Cmd {
 
 func (m *Model) onRelated(msg relatedMsg) {
 	if rel := m.screen.related; msg.project == m.project && rel != nil && rel.key == msg.key {
-		rel.rows, rel.total, rel.err, rel.loaded = msg.page.Rows, msg.page.Total, msg.err, true
+		rel.rows, rel.total, rel.keyless, rel.err, rel.loaded = msg.page.Rows, msg.page.Total, msg.keyless, msg.err, true
 	}
 }
 
@@ -170,6 +180,16 @@ func (m *Model) stops() []*stop {
 		}
 	}
 	return stops
+}
+
+// pageLink is the web link of the page on show, if it has one.
+func (m *Model) pageLink() string {
+	for _, st := range m.stops() {
+		if st.link != "" {
+			return st.link
+		}
+	}
+	return ""
 }
 
 // renderPage is the page of the row under the cursor as lines of at most width, and the line where each stop starts.
@@ -205,7 +225,9 @@ func (m *Model) renderPage(width int) (lines []string, at []int) {
 			parts[len(parts)-1] += " ›"
 		}
 		for i, part := range parts {
-			if opens && !focused {
+			if opens && !focused && l.stop.link != "" {
+				part = hyperlink(part, l.stop.link)
+			} else if opens && !focused {
 				part = lipgloss.NewStyle().Foreground(linkColour).Render(part)
 			}
 			line := strings.Repeat(" ", indent) + part
@@ -235,6 +257,8 @@ func (m *Model) follow() tea.Cmd {
 		return m.open(target)
 	case st.item != nil:
 		return m.openItem(*st.item)
+	case st.link != "":
+		return m.openLink(st.link)
 	default:
 		m.message = "copied to the clipboard"
 		return tea.SetClipboard(st.copy)
@@ -245,6 +269,15 @@ func (m *Model) follow() tea.Cmd {
 func (m *Model) onPanelKey(msg tea.KeyPressMsg) (cmd tea.Cmd, ok bool) {
 	s, key := &m.screen, msg.String()
 	switch key {
+	case "ctrl+o", "ctrl+y":
+		link := m.pageLink()
+		if link == "" {
+			return nil, false
+		}
+		if key == "ctrl+o" {
+			return m.openLink(link), true
+		}
+		return m.copyLink(link), true
 	case "esc":
 		if s.one != nil {
 			return m.goBack(), true
