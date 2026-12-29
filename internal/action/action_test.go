@@ -18,8 +18,6 @@ var skipped = map[string]string{
 	"CommonHealthcheck": "never: a probe for monitoring, not something a person does",
 	"AccountPutObtain":  "never: the UI server's own sign-in call",
 	"BackupRestoreGet":  "never: restore get reads the restore list, this call also needs the backup id",
-
-	"CommonExternalTypes": "never: the forms take provider kinds, regions and types as text, so nothing reads this list",
 }
 
 func specOperations(t *testing.T) []string {

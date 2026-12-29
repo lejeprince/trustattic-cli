@@ -11,10 +11,10 @@ import (
 
 func TestNumbers_SwitchAndStayOnTheScreen(t *testing.T) {
 	for from, to := range map[string]string{
-		"overview": "Overview(acme)", "connections": "Connections(acme)", "resources": "Resources(acme)", "schedules": "Schedules(acme)",
+		"home": "Home(acme)", "connections": "Connections(acme)", "resources": "Resources(acme)", "schedules": "Schedules(acme)",
 		"backups": "Backups(acme)", "restores": "Restores(acme)", "activity": "Activity(acme)", "members": "Members(acme)",
 		"notifications": "Notifications(acme)", "runs": "Schedules(acme)", "copies": "Backups(acme)",
-		"projects": "Connections(acme)", "accounts": "Connections(acme)", "tokens": "Connections(acme)",
+		"projects": "Home(acme)", "accounts": "Home(acme)", "tokens": "Home(acme)",
 	} {
 		t.Run(from, func(t *testing.T) {
 			m, _ := startApp(t, "shop")
@@ -34,7 +34,7 @@ func TestNumbers_SwitchAndStayOnTheScreen(t *testing.T) {
 func TestNumbers_DropWhatBelongsToTheOldProject(t *testing.T) {
 	m, platform := startApp(t, "shop")
 	goTo(m, "connections")
-	press(m, tea.KeyEnter)
+	typ(m, "R")
 	typ(m, "/orders")
 	press(m, tea.KeyEnter)
 	require.Contains(t, title(m), "</orders>")
@@ -48,7 +48,7 @@ func TestNumbers_DropWhatBelongsToTheOldProject(t *testing.T) {
 	require.True(t, asked)
 	require.Empty(t, query.Get("connection_id"))
 	press(m, tea.KeyEscape)
-	require.Contains(t, title(m), " Resources(acme)[", "there is nowhere to go back to")
+	require.Contains(t, title(m), " Home(acme)[", "the way back is in the new project")
 }
 
 func TestNumbers_LatePageIsDropped(t *testing.T) {
@@ -120,7 +120,7 @@ func TestNumbers_FreeNumberDoesNothing(t *testing.T) {
 func TestNumbers_OwnProjectDoesNothing(t *testing.T) {
 	m, platform := startApp(t, "shop")
 	goTo(m, "connections")
-	press(m, tea.KeyEnter)
+	typ(m, "R")
 	before := len(platform.requests())
 
 	typ(m, "2")

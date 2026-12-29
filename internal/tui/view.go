@@ -60,6 +60,8 @@ type Query struct {
 type Page struct {
 	Rows  []Row
 	Total int
+	// Note is a line shown above the table.
+	Note string
 }
 
 // Target is what Enter opens on a row: a screen and the filters it keeps while it is open.
@@ -74,14 +76,6 @@ type Target struct {
 	Scope   map[string]string
 }
 
-// Field is one question of a form.
-type Field struct {
-	Prompt   string
-	Required bool
-	// Initial is the answer the form starts with, from the row; nil starts empty.
-	Initial func(r Row) string
-}
-
 // RowAction is a key that runs an action on the row under the cursor.
 type RowAction struct {
 	Key string
@@ -94,13 +88,13 @@ type RowAction struct {
 	Advanced bool
 	// Create is set when the action needs no row: Run gets the scope and the filters the screen shows as its row.
 	Create bool
-	// Form asks these fields one by one and runs the action after the last one; Run gets the answers in order, empty for a field left blank.
-	Form []Field
+	// Form asks for what the action needs before it runs; Run gets the answers in order, empty for a field left blank and with commas between several.
+	Form func(ctx context.Context, project string, r Row) ([]Step, error)
 	// Copy is set when the report is a secret shown once: c copies it.
 	Copy bool
 	// Instead is the id of the action offered when the API refuses this one because the schedule has run.
 	Instead string
-	// Then is what v does after the action worked, as the message says it: it opens what Enter opens on the row. Empty offers nothing.
+	// Then is the key of the link v opens after the action worked. Empty offers nothing.
 	Then string
 	// Page is set when the page of the row opens after the action worked, so the person sees its new state.
 	Page bool
@@ -143,10 +137,14 @@ type View struct {
 	// Filters are the keys `/key=value` accepts.
 	Filters []string
 	Fetch   func(ctx context.Context, q Query) (Page, error)
-	// Open is what Enter opens on a row; nil when the row has no children and Enter shows its details.
+	// Picks are the lists of the filter form, on f.
+	Picks []Pick
+	// Links are the related screens the row opens, each with its key.
+	Links []Link
+	// Open is what Enter opens on a row; nil when Enter shows its details.
 	Open func(r Row) Target
 	// Form is the form that n opens empty and e opens on the row; nil when the screen has none.
 	Form *Form
-	// Edit is what e does on the row, as a YAML document in $EDITOR; nil when e is the form's or nothing.
+	// Edit is what E does on the row, as a YAML document in $EDITOR; nil when the screen has none.
 	Edit *YAMLEdit
 }

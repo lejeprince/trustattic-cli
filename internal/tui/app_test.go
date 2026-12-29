@@ -75,9 +75,9 @@ func goTo(m *Model, screen string) {
 	press(m, tea.KeyEnter)
 }
 
-func TestNewApp_OpensOnOverviewOrProjects(t *testing.T) {
+func TestNewApp_OpensOnHomeOrProjects(t *testing.T) {
 	m, _ := startApp(t, "shop")
-	require.Contains(t, title(m), "Overview")
+	require.Contains(t, title(m), "Home")
 
 	m, _ = startApp(t, "")
 	require.Contains(t, title(m), "Projects")
@@ -85,53 +85,97 @@ func TestNewApp_OpensOnOverviewOrProjects(t *testing.T) {
 	require.Contains(t, frame(m), "Acme")
 }
 
-func TestDrill_DownTheDesignOrder(t *testing.T) {
+func TestDrill_LinksGoDownTheDesignOrder(t *testing.T) {
 	m, platform := startApp(t, "shop")
 	goTo(m, "connections")
+	require.Contains(t, keysOf(m), "<R> Resources")
 
-	press(m, tea.KeyEnter)
+	typ(m, "R")
 	require.Contains(t, title(m), "Resources")
 	require.Contains(t, title(m), "(shop/prod-aws)")
 	require.True(t, platform.has("/project/shop/resource", "connection_id", connID))
 	require.Contains(t, frame(m), "orders-db")
 
-	press(m, tea.KeyEnter)
+	typ(m, "B")
 	require.Contains(t, title(m), "Backups")
 	require.True(t, platform.has("/project/shop/backup", "resource_id", resID))
 
-	press(m, tea.KeyEnter)
+	typ(m, "T")
 	require.Contains(t, title(m), "Restores")
 	require.True(t, platform.has("/project/shop/restore", "backup_id", backupID))
-
-	press(m, tea.KeyEnter)
-	require.Contains(t, title(m), "Details", "a restore has no children")
 }
 
-func TestDrill_EscGoesBackOneScreenAtATime(t *testing.T) {
+func TestEnter_ShowsTheDetailsOfEveryItem(t *testing.T) {
+	for screen, want := range map[string]string{
+		"connections": "View resources", "resources": "View backups", "schedules": "View history", "backups": "View restores", "restores": "Source",
+	} {
+		m, _ := startApp(t, "shop")
+		send(m, tea.WindowSizeMsg{Width: 160, Height: 60})
+		goTo(m, screen)
+		press(m, tea.KeyEnter)
+		require.Contains(t, title(m), "Details", screen)
+		require.Contains(t, frame(m), want, screen)
+	}
+}
+
+func TestLinks_OpenFromTheDetailsToo(t *testing.T) {
+	m, platform := startApp(t, "shop")
+	goTo(m, "resources")
+	press(m, tea.KeyEnter)
+	typ(m, "T")
+	require.Contains(t, title(m), "Restores(shop/orders-db)")
+	require.True(t, platform.has("/project/shop/restore", "original_resource_id", resID))
+	typ(m, "q")
+	require.Contains(t, title(m), "Details(Resources/orders-db)")
+}
+
+func TestTabs_WalkOverTheSectionsAndEscGoesHome(t *testing.T) {
 	m, _ := startApp(t, "shop")
-	goTo(m, "connections")
-	press(m, tea.KeyEnter)
-	press(m, tea.KeyEnter)
-	press(m, tea.KeyEnter)
-	require.Contains(t, title(m), "Restores")
-
-	press(m, tea.KeyEscape)
-	require.Contains(t, title(m), "Backups")
-	require.Contains(t, title(m), "(shop/orders-db)", "the scope of the screen it went back to")
-	press(m, tea.KeyEscape)
-	require.Contains(t, title(m), "Resources")
-	press(m, tea.KeyEscape)
+	require.Contains(t, header(m), " Home   Connections   Resources ")
+	press(m, tea.KeyTab)
 	require.Contains(t, title(m), "Connections")
-	require.NotContains(t, title(m), "connection_id")
+	press(m, tea.KeyRight)
+	require.Contains(t, title(m), "Resources")
+	press(m, tea.KeyLeft)
+	press(m, tea.KeyLeft)
+	press(m, tea.KeyLeft)
+	require.Contains(t, title(m), "Members", "the tabs go round")
 
-	press(m, tea.KeyEscape)
-	require.Contains(t, title(m), "Connections", "nothing is left to go back to")
+	for _, want := range []string{"Home", "Projects", "Projects"} {
+		typ(m, "q")
+		require.Contains(t, title(m), want)
+	}
+	require.Contains(t, footer(m), ":q or ctrl+c quits")
+}
+
+func TestDrill_EscAndQGoBackOneScreenAtATime(t *testing.T) {
+	for _, back := range []tea.KeyPressMsg{{Code: tea.KeyEscape}, {Code: 'q', Text: "q"}} {
+		m, _ := startApp(t, "shop")
+		goTo(m, "connections")
+		typ(m, "RBT")
+		require.Contains(t, title(m), "Restores")
+
+		send(m, back)
+		require.Contains(t, title(m), "Backups")
+		require.Contains(t, title(m), "(shop/orders-db)", "the scope of the screen it went back to")
+		send(m, back)
+		require.Contains(t, title(m), "Resources")
+		send(m, back)
+		require.Contains(t, title(m), "Connections")
+		require.NotContains(t, title(m), "connection_id")
+		send(m, back)
+		require.Contains(t, title(m), "Home")
+		send(m, back)
+		require.Contains(t, title(m), "Projects")
+		send(m, back)
+		require.Contains(t, title(m), "Projects", "nothing is left to go back to")
+	}
 }
 
 func TestEsc_ClearsTheFilterBeforeGoingBack(t *testing.T) {
 	m, _ := startApp(t, "shop")
 	goTo(m, "connections")
-	press(m, tea.KeyEnter)
+	typ(m, "R")
 	typ(m, "/orders")
 	press(m, tea.KeyEnter)
 	require.Contains(t, title(m), "/orders")
@@ -145,16 +189,14 @@ func TestEsc_ClearsTheFilterBeforeGoingBack(t *testing.T) {
 	require.Contains(t, title(m), "Connections")
 }
 
-func TestColon_StartsAgain(t *testing.T) {
+func TestColon_EscComesBack(t *testing.T) {
 	m, _ := startApp(t, "shop")
 	goTo(m, "connections")
-	press(m, tea.KeyEnter)
-	require.Contains(t, title(m), "Resources")
-
+	typ(m, "R")
 	goTo(m, "projects")
 	require.Contains(t, title(m), "Projects")
 	press(m, tea.KeyEscape)
-	require.Contains(t, title(m), "Projects", "`:` leaves no way back")
+	require.Contains(t, title(m), "Resources(shop/prod-aws)", "the screen the jump left")
 }
 
 func TestDrill_ProjectSwitchesAndIsRemembered(t *testing.T) {
@@ -162,7 +204,7 @@ func TestDrill_ProjectSwitchesAndIsRemembered(t *testing.T) {
 	typ(m, "j")
 	press(m, tea.KeyEnter)
 
-	require.Contains(t, title(m), "Overview")
+	require.Contains(t, title(m), "Home")
 	require.Contains(t, header(m), "Project: acme")
 	_, asked := platform.query("/project/acme/connection")
 	require.True(t, asked)
@@ -178,14 +220,14 @@ func TestDrill_ProjectSwitchesAndIsRemembered(t *testing.T) {
 func TestDrill_RunsToBackups(t *testing.T) {
 	m, platform := startApp(t, "shop")
 	goTo(m, "schedules")
-	press(m, tea.KeyEnter)
+	typ(m, "H")
 
 	require.Contains(t, title(m), "Runs")
 	_, asked := platform.query("/project/shop/schedule/" + schedID + "/history")
 	require.True(t, asked)
-	require.Contains(t, frame(m), "COMPLETED")
+	require.Contains(t, frame(m), "Completed")
 
-	press(m, tea.KeyEnter)
+	typ(m, "B")
 	require.Contains(t, title(m), "Backups")
 	require.True(t, platform.has("/project/shop/backup", "run_id", runUUID), "the short run id of the row, as the UUID")
 }

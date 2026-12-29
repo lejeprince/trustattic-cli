@@ -82,27 +82,3 @@ func TestPrompt_ASlugWithControlCharactersIsNotSuggested(t *testing.T) {
 	}
 	require.Contains(t, m.input.AvailableSuggestions(), "backups acme")
 }
-
-func TestPrompt_NoCompletionInForms(t *testing.T) {
-	m, _ := startApp(t, "shop")
-	goTo(m, "connections")
-	typ(m, "n")
-
-	typ(m, "pr")
-	press(m, tea.KeyTab)
-
-	require.Equal(t, "pr", m.input.Value())
-}
-
-func TestPrompt_NoCompletionAfterThePromptClosed(t *testing.T) {
-	m, _ := startApp(t, "shop")
-	goTo(m, "connections")
-	typ(m, ":back")
-	press(m, tea.KeyEscape)
-
-	typ(m, "n")
-	typ(m, "back")
-	press(m, tea.KeyTab)
-
-	require.Equal(t, "back", m.input.Value())
-}

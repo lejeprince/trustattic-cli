@@ -73,9 +73,18 @@ var routes = map[string]string{
 	"/project/p/backup/" + backupID + "/copy":      list(fmt.Sprintf(`{"id":%q,"backup_id":%q,"bucket":"archive","status":"AVAILABLE","restorable":false,"location":"s3://archive/db-1"}`, copyID, backupID)),
 	"POST /project/p/backup/" + backupID + "/copy": fmt.Sprintf(`{"id":%q,"backup_id":%q,"bucket":"archive","status":"IN_PROGRESS","restorable":false}`, copyID, backupID),
 	"/project/p/notification":                      list(notification("resource")),
+	"/external-types":                              externalTypes,
+	"/permissions":                                 `{"data":["project/view","project/manage","connection/manage","schedule/manage"]}`,
 	"/project/shop":                                fmt.Sprintf(`{"id":%q,"slug":"shop","name":"Shop","active":true}`, shopID),
 	"/project/acme":                                fmt.Sprintf(`{"id":%q,"slug":"acme","name":"Acme","active":true}`, acmeID),
 }
+
+// externalTypes are the types the fake platform knows.
+const externalTypes = `{"providers":[{"kind":"aws","features":[]},{"kind":"azure","features":[]},{"kind":"gcp","features":[]},{"kind":"oracle","features":[]}],
+	"resource_type":["compute_instance","database","disk"],"resource_state":["ACTIVE","MISSING"],
+	"backup_status":["QUEUED","PENDING","IN_PROGRESS","AVAILABLE","FAILED"],
+	"backup_type":[{"resource_type":"compute_instance","backup_type":["image","snapshot"]},{"resource_type":"database","backup_type":["db_snapshot"]},{"resource_type":"disk","backup_type":["snapshot"]}],
+	"restorable_backup_type":[],"regions":[]}`
 
 type request struct {
 	Method string
@@ -199,7 +208,7 @@ func TestViews_OneForEveryViewingAction(t *testing.T) {
 		require.NotEmpty(t, v.Columns, v.Name)
 		require.NotEmpty(t, v.Title, v.Name)
 	}
-	require.Equal(t, []string{"projects", "overview", "connections", "resources", "schedules", "runs", "backups", "restores", "copies", "notifications", "activity", "members", "accounts", "tokens"}, names)
+	require.Equal(t, []string{"projects", "home", "connections", "resources", "schedules", "runs", "backups", "restores", "copies", "notifications", "activity", "members", "accounts", "tokens"}, names)
 
 	for _, v := range views {
 		if v.Open == nil {
@@ -400,7 +409,7 @@ func TestTable_ReadableCells(t *testing.T) {
 		view, doc  string
 		want, gone string
 	}{
-		"connection status":          {"connections", `{"status":"STATUS_FAILED"}`, " FAILED", "STATUS_"},
+		"connection status":          {"connections", `{"status":"STATUS_FAILED"}`, " Failed", "STATUS_"},
 		"database by its name":       {"backups", `{"provider_resource_id":"` + arn + `"}`, " orders-db", "arn:"},
 		"resource path by its name":  {"backups", `{"provider_resource_id":"/subscriptions/s/virtualMachines/web-1"}`, " web-1", "subscriptions"},
 		"plain id stays":             {"backups", `{"provider_resource_id":"i-0abc"}`, " i-0abc", "unknown"},

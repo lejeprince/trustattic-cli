@@ -15,7 +15,7 @@ import (
 )
 
 // ErrScheduleChanged is returned when the schedule is not what the editor was opened on, so nothing is sent.
-var ErrScheduleChanged = errors.New("the schedule changed since the editor opened, so nothing was sent: press e to edit the new version")
+var ErrScheduleChanged = errors.New("the schedule changed since the editor opened, so nothing was sent: press E to edit the new version")
 
 // readEditable reads the schedule as the API gives it now, and refuses a paused one.
 func readEditable(ctx context.Context, api client.ClientWithResponsesInterface, slug string, id uuid.UUID) (map[string]json.RawMessage, error) {

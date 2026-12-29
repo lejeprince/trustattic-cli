@@ -102,6 +102,8 @@ func providerLabel(kind any) string {
 func statusWord(view, status string) string {
 	status = strings.TrimPrefix(status, "STATUS_")
 	switch {
+	case view == "home":
+		return map[string]string{"OK": "OK", "ATTENTION": "Look here"}[status]
 	case view == "connections" && status == "OK", view == "schedules" && status == "ENABLED":
 		return "Active"
 	case view == "schedules" && status == "DISABLED":
@@ -141,8 +143,20 @@ func tableLink(screen, key, value string) *stop {
 	return &stop{table: &Target{Screen: screen, Scope: map[string]string{key: value}}}
 }
 
-// pageOf is the details page of a row of the screen on show; nil when the screen has none.
+// pageOf is the details page of a row of the screen on show, with the screens the row opens at its end; nil when the screen has none.
 func (m *Model) pageOf(r Row) page {
+	p := m.itemPage(r)
+	if links := m.screen.view.Links; len(links) > 0 && p != nil {
+		p.section("Open")
+		for _, link := range links {
+			target := link.target(r)
+			p.add("<"+link.Key+">", "View "+strings.ToLower(link.Label), &stop{table: &target})
+		}
+	}
+	return p
+}
+
+func (m *Model) itemPage(r Row) page {
 	switch m.screen.view.Name {
 	case "connections":
 		return m.connectionPage(r)
@@ -166,6 +180,8 @@ func (m *Model) connectionPage(r Row) page {
 	p.section("General")
 	p.add("Provider", providerLabel(r["provider_kind"]), nil)
 	p.add("Status", statusWord("connections", status), nil)
+	resources, link := m.resourceCountLink(text(r["id"]))
+	p.add("Resources", resources, link)
 	report := asMap(r["status_details"])
 	switch {
 	case status == "STATUS_PENDING":
@@ -179,9 +195,10 @@ func (m *Model) connectionPage(r Row) page {
 			p.add("", line, nil)
 		}
 	}
-	p.section("Open")
-	p.add("", "View resources", tableLink("resources", "connection_id", text(r["id"])))
-	p.add("", "View backups", tableLink("backups", "connection_id", text(r["id"])))
+	if access := accessLines(report); len(access) > 0 {
+		p.section("Access")
+		p = append(p, access...)
+	}
 	return p
 }
 
@@ -239,10 +256,10 @@ func (m *Model) resourcePage(r Row) page {
 			item := &itemRef{view: "backups", id: text(b["id"]), hint: map[string]string{"resource_id": id}, row: b}
 			p.add(typeLabel(text(b["backup_type"])), strings.Join(parts, " · "), &stop{item: item})
 		}
+		if more := rel.total - len(rel.rows); more > 0 {
+			p.add("", "+"+strconv.Itoa(more)+" more", tableLink("backups", "resource_id", id))
+		}
 	}
-	p.section("Open")
-	p.add("", "View backups", tableLink("backups", "resource_id", id))
-	p.add("", "View restores", tableLink("restores", "original_resource_id", id))
 	return p
 }
 
@@ -298,7 +315,9 @@ func (m *Model) schedulePage(r Row) page {
 	p.section("General")
 	p.add("ID", id, &stop{copy: id})
 	p.add("Status", statusWord("schedules", text(r["status"])), nil)
-	p.add("Cron", text(r["cron_expression"]), nil)
+	cron := text(r["cron_expression"])
+	p.add("Frequency", action.DescribeCron(cron), nil)
+	p.add("Cron", cron, nil)
 	next := "—"
 	if r["status"] == "ENABLED" {
 		next = when(r["next_run"])
@@ -356,7 +375,6 @@ func (m *Model) schedulePage(r Row) page {
 				p.add("", "+"+strconv.Itoa(rel.total-len(rel.rows))+" more", nil)
 			}
 		}
-		p.add("", "View Resources", &stop{table: &Target{Screen: "resources", Scope: scheduleFilters(selector)}})
 	}
 
 	p.section("Retention")
@@ -367,9 +385,6 @@ func (m *Model) schedulePage(r Row) page {
 	p.add("Days", text(retention["days"]), nil)
 	p.add("Amount", text(retention["amount"]), nil)
 
-	p.section("Open")
-	p.add("", "View backups", tableLink("backups", "schedule_id", id))
-	p.add("", "View history", tableLink("runs", "schedule_id", id))
 	return p
 }
 
@@ -416,8 +431,6 @@ func (m *Model) runPage(r Row) page {
 		}
 	}
 	p.add("Message", text(details["message"]), nil)
-	p.section("Open")
-	p.add("", "View backups", tableLink("backups", "run_id", text(r["run_id"])))
 	return p
 }
 
@@ -505,11 +518,6 @@ func (m *Model) backupPage(r Row) page {
 	}
 	p.section("Restore")
 	p.add("", cmp.Or(action.NotRestorable(r), "This backup can be restored"), nil)
-	p.section("Open")
-	p.add("", "View restores", tableLink("restores", "backup_id", id))
-	if run := text(r["run_id"]); run != "" {
-		p.add("", "View backups of this run", tableLink("backups", "run_id", run))
-	}
 	return p
 }
 
