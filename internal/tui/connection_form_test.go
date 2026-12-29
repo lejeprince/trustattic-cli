@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -18,7 +19,7 @@ const (
 )
 
 const (
-	keylessBody = `{"external_id":"ext-77","broker_role_arn":"arn:aws:iam::284984956891:role/TrustatticBroker","template_url":"https://t.example/customer-access.yaml","launch_url":"https://console.example/launch?stack=1"}`
+	keylessBody = `{"external_id":"ext-77","broker_role_arn":"arn:aws:iam::111122223333:role/TrustatticBroker","template_url":"https://t.example/customer-access.yaml","launch_url":"https://console.example/launch?stack=1"}`
 	savedBody   = `{"id":"` + newID + `","name":"prod","provider_kind":"aws","status":"STATUS_PENDING"}`
 	reportBody  = `{"regions":{"status":"OK","message":"eu-west-1 reachable"}}`
 )
@@ -31,24 +32,41 @@ func forms(f *fake) {
 	f.routes["/project/p/connection/"+newID+"/check"] = reportBody
 }
 
-func enter(m *Model) { press(m, tea.KeyEnter) }
+// newConnection opens the form and answers its first page.
+func newConnection(t *testing.T, m *Model, provider, name string) {
+	t.Helper()
+	typ(m, "n")
+	choose(t, m, provider)
+	answer(m, name)
+}
 
 func TestForm_NewKeylessConnectionWaitsForTheRoleThenChecksIt(t *testing.T) {
-	m, platform := connectionsApp(t, forms)
+	m, platform := connectionsApp(t, withNewConnection)
 	require.Contains(t, keysOf(m), "<n> New")
 
 	typ(m, "n")
 	require.Contains(t, frame(m), "New connection")
-	require.Contains(t, frame(m), "Name")
-	answer(m, "prod")
-	require.Contains(t, frame(m), "Provider")
-	answer(m, "aws")
-	require.Contains(t, frame(m), "AWS access")
-	answer(m, "keyless")
-
-	for _, want := range []string{"ext-77", "arn:aws:iam::284984956891:role/TrustatticBroker", "https://console.example/launch?stack=1", "https://t.example/customer-access.yaml", "Role ARN"} {
+	for _, want := range []string{"AWS", "Azure", "GCP", "Name"} {
 		require.Contains(t, frame(m), want)
 	}
+	require.NotContains(t, frame(m), "oracle", "only providers the CLI has credentials for")
+	press(m, tea.KeyEscape)
+
+	newConnection(t, m, "aws", "prod")
+	require.Contains(t, frame(m), "Keyless (recommended)")
+	require.Contains(t, frame(m), "Access keys")
+	choose(t, m, keyless)
+
+	for _, want := range []string{"ext-77", "arn:aws:iam::111122223333:role/TrustatticBroker", "Open AWS and create the role", "Role ARN"} {
+		require.Contains(t, frame(m), want)
+	}
+	raw := m.View().Content
+	require.Contains(t, raw, "\x1b]8;", "the link can be clicked")
+	require.Contains(t, raw, "https://console.example/launch?stack=1")
+	require.Contains(t, raw, "https://t.example/customer-access.yaml")
+
+	answer(m, "not-an-arn")
+	require.Contains(t, frame(m), "a role ARN looks like")
 	require.Empty(t, platform.changes(), "nothing is saved while the role is not given")
 	answer(m, roleARN)
 
@@ -58,20 +76,45 @@ func TestForm_NewKeylessConnectionWaitsForTheRoleThenChecksIt(t *testing.T) {
 	require.Equal(t, "/project/shop/connection", got[0].Path)
 	require.JSONEq(t, `{"name":"prod","provider_kind":"aws","access_data":{"auth_method":"federated","role_arn":"`+roleARN+`"}}`, got[0].Body)
 	require.True(t, platform.has("/project/shop/connection/"+newID+"/check", "", ""), "a keyless connection is checked after saving")
-	require.Contains(t, frame(m), "eu-west-1 reachable", "the report is shown")
-	require.NotContains(t, frame(m), "Role ARN", "the form is closed")
+	require.Nil(t, m.form)
+	require.Contains(t, title(m), "Connections/prod", "the page of the connection opens")
+	require.NotContains(t, frame(m), "{", "no JSON")
+}
+
+func TestForm_TheKeylessLinkOpensInTheBrowserAndIsCopied(t *testing.T) {
+	var opened string
+	defer func(before func(string) error) { openURL = before }(openURL)
+	openURL = func(link string) error { opened = link; return nil }
+	m, _ := connectionsApp(t, forms)
+	newConnection(t, m, "aws", "prod")
+	choose(t, m, keyless)
+	require.Contains(t, keysOf(m), "<ctrl-o> Open the link")
+
+	send(m, tea.KeyPressMsg{Code: 'o', Mod: tea.ModCtrl})
+	require.Equal(t, "https://console.example/launch?stack=1", opened)
+
+	send(m, tea.KeyPressMsg{Code: 'y', Mod: tea.ModCtrl})
+	require.Contains(t, footer(m), "copied")
+
+	openURL = func(string) error { return errors.New("no browser") }
+	send(m, tea.KeyPressMsg{Code: 'o', Mod: tea.ModCtrl})
+	require.Contains(t, frame(m), "ctrl+y copies it")
+	require.NotNil(t, m.form)
+}
+
+func TestOpenInBrowser_OnlyHTTPS(t *testing.T) {
+	for _, link := range []string{"", "file:///etc/passwd", "http://example.com", "-a Calculator"} {
+		require.Error(t, openInBrowser(link), link)
+	}
 }
 
 func TestForm_NewConnectionWithAccessKeys(t *testing.T) {
 	m, platform := connectionsApp(t, forms)
-
-	typ(m, "n")
-	answer(m, "prod")
-	answer(m, "aws")
-	answer(m, "keys")
+	newConnection(t, m, "aws", "prod")
+	choose(t, m, accessKeys)
 	answer(m, "AKIA")
 	require.Contains(t, frame(m), "Secret access key")
-	typ(m, secret)
+	fill(m, secret)
 	require.NotContains(t, frame(m), secret, "a secret is typed hidden")
 	require.NotContains(t, frame(m), "ext-77", "the keyless values belong to the keyless method")
 	enter(m)
@@ -84,17 +127,32 @@ func TestForm_NewConnectionWithAccessKeys(t *testing.T) {
 	require.False(t, platform.has("/project/shop/connection/"+newID+"/check", "", ""), "access keys are not checked by the form, as in the web UI")
 }
 
+func TestForm_ChangingTheMethodSendsOnlyTheLastOne(t *testing.T) {
+	m, platform := connectionsApp(t, forms)
+	newConnection(t, m, "aws", "prod")
+	choose(t, m, accessKeys)
+	answer(m, "AKIA")
+	press(m, tea.KeyEscape)
+	press(m, tea.KeyUp)
+	choose(t, m, keyless)
+	answer(m, roleARN)
+
+	got := platform.changes()
+	require.Len(t, got, 1)
+	require.NotContains(t, got[0].Body, "AKIA")
+	require.Contains(t, got[0].Body, roleARN)
+}
+
 func TestForm_NewGcpConnectionTakesTheKeyFileAsItIs(t *testing.T) {
 	key := `{"type":"service_account","project_id":"p","private_key":"` + secret + `"}`
-	path := filepath.Join(t.TempDir(), "key.json")
-	require.NoError(t, os.WriteFile(path, []byte(key), 0o600))
 	m, platform := connectionsApp(t, forms)
+	home, err := os.UserHomeDir()
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(home, "key.json"), []byte(key), 0o600))
 
-	typ(m, "n")
-	answer(m, "prod-gcp")
-	answer(m, "gcp")
-	require.Contains(t, frame(m), "JSON key file")
-	answer(m, path)
+	newConnection(t, m, "gcp", "prod-gcp")
+	require.Contains(t, frame(m), "key file")
+	answer(m, "~/key.json")
 
 	got := platform.changes()
 	require.Len(t, got, 1)
@@ -104,39 +162,30 @@ func TestForm_NewGcpConnectionTakesTheKeyFileAsItIs(t *testing.T) {
 
 func TestForm_NewGcpConnectionWithAMissingFileSendsNothing(t *testing.T) {
 	m, platform := connectionsApp(t, forms)
-
-	typ(m, "n")
-	answer(m, "prod-gcp")
-	answer(m, "gcp")
+	newConnection(t, m, "gcp", "prod-gcp")
 	answer(m, "/does/not/exist.json")
 
 	require.Empty(t, platform.changes())
-	require.Contains(t, frame(m), "no such file or directory")
+	require.Contains(t, frame(m), "there is no file at this path")
 }
 
-func TestForm_NewGcpConnectionWithTheKeyPastedAsThePathDoesNotShowIt(t *testing.T) {
+func TestForm_AGcpKeyPastedAsThePathIsNotInTheRefusal(t *testing.T) {
 	m, platform := connectionsApp(t, forms)
-
-	typ(m, "n")
-	answer(m, "prod-gcp")
-	answer(m, "gcp")
+	newConnection(t, m, "gcp", "prod-gcp")
 	answer(m, `{"type":"service_account","private_key":"`+secret+`"}`)
 
 	require.Empty(t, platform.changes())
 	refusal := regexp.MustCompile(`Error: .*`).FindString(frame(m))
-	require.Contains(t, refusal, "read json key file")
+	require.Contains(t, refusal, "there is no file")
 	require.NotContains(t, refusal, secret)
 }
 
 func TestForm_NewAzureConnection(t *testing.T) {
 	m, platform := connectionsApp(t, forms)
-
-	typ(m, "n")
-	answer(m, "prod-az")
-	answer(m, "azure")
+	newConnection(t, m, "azure", "prod-az")
 	answer(m, "tenant-1")
 	answer(m, "client-1")
-	typ(m, secret)
+	fill(m, secret)
 	require.NotContains(t, frame(m), secret)
 	enter(m)
 	answer(m, "sub-1")
@@ -146,70 +195,27 @@ func TestForm_NewAzureConnection(t *testing.T) {
 	require.JSONEq(t, `{"name":"prod-az","provider_kind":"azure","access_data":{"tenant_id":"tenant-1","client_id":"client-1","client_secret":"`+secret+`","subscription_id":"sub-1"}}`, got[0].Body)
 }
 
-func TestForm_WithoutKeylessSetupTheKeylessChoiceSaysSo(t *testing.T) {
-	m, platform := connectionsApp(t, func(f *fake) {
-		forms(f)
-		f.failing["GET /project/shop/connection/keyless"] = 400
-	})
+func TestForm_WithoutKeylessSetupTheRolePageSaysSo(t *testing.T) {
+	for status, want := range map[int]string{400: "no keyless setup", 500: "500"} {
+		m, platform := connectionsApp(t, func(f *fake) {
+			forms(f)
+			f.failing["GET /project/shop/connection/keyless"] = status
+		})
+		newConnection(t, m, "aws", "prod")
+		choose(t, m, keyless)
 
-	typ(m, "n")
-	answer(m, "prod")
-	answer(m, "aws")
-	answer(m, "keyless")
-
-	require.Contains(t, frame(m), "no keyless setup")
-	require.NotContains(t, frame(m), "ext-77")
-	require.Empty(t, platform.changes())
-}
-
-func TestForm_AKeylessSetupThatFailsIsShown(t *testing.T) {
-	m, _ := connectionsApp(t, func(f *fake) {
-		forms(f)
-		f.failing["GET /project/shop/connection/keyless"] = 500
-	})
-
-	typ(m, "n")
-	answer(m, "prod")
-	answer(m, "aws")
-	answer(m, "keyless")
-
-	require.Contains(t, frame(m), "keyless setup")
-	require.Contains(t, frame(m), "500")
-}
-
-func TestForm_AMethodOutsideTheChoicesIsRefused(t *testing.T) {
-	m, platform := connectionsApp(t, forms)
-
-	typ(m, "n")
-	answer(m, "prod")
-	answer(m, "aws")
-	answer(m, "password")
-
-	require.Contains(t, frame(m), "keyless, keys")
-	require.Contains(t, frame(m), "AWS access", "the question is asked again")
-	require.Empty(t, platform.changes())
-}
-
-func TestForm_AnAnswerOutsideTheChoicesIsRefused(t *testing.T) {
-	m, platform := connectionsApp(t, forms)
-
-	typ(m, "n")
-	answer(m, "prod")
-	answer(m, "oracle")
-
-	require.Contains(t, frame(m), "Provider", "the question is asked again")
-	require.Contains(t, frame(m), "aws, azure or gcp")
-	require.Empty(t, platform.changes())
+		require.Contains(t, frame(m), want)
+		require.NotContains(t, frame(m), "ext-77")
+		require.Empty(t, platform.changes())
+	}
 }
 
 func TestForm_NameIsRequired(t *testing.T) {
 	m, platform := connectionsApp(t, forms)
-
 	typ(m, "n")
-	enter(m)
+	skip(m, 2)
 
-	require.Contains(t, frame(m), "needed")
-	require.Contains(t, frame(m), "Name")
+	require.Contains(t, frame(m), "Name is needed")
 	require.Empty(t, platform.changes())
 }
 
@@ -231,9 +237,8 @@ func TestForm_EditKeepsTheCredentialsUnlessAsked(t *testing.T) {
 
 	typ(m, "e")
 	require.Contains(t, frame(m), "prod-aws", "the name is filled in")
-	backspaces(m, len("prod-aws"))
 	answer(m, "renamed")
-	require.Contains(t, frame(m), "Change the credentials")
+	require.Contains(t, frame(m), "Keep the ones it has")
 	enter(m)
 
 	got := platform.changes()
@@ -245,13 +250,10 @@ func TestForm_EditKeepsTheCredentialsUnlessAsked(t *testing.T) {
 
 func TestForm_EditCanChangeTheCredentials(t *testing.T) {
 	m, platform := connectionsApp(t, forms)
-
 	typ(m, "e")
 	enter(m)
-	backspaces(m, len("no"))
-	answer(m, "yes")
-	require.Contains(t, frame(m), "AWS access")
-	answer(m, "keys")
+	choose(t, m, "yes")
+	choose(t, m, accessKeys)
 	answer(m, "AKIA2")
 	answer(m, secret)
 
@@ -261,19 +263,18 @@ func TestForm_EditCanChangeTheCredentials(t *testing.T) {
 	require.NotContains(t, frame(m), secret)
 }
 
-func TestForm_EscCancelsAndRestoresTheInput(t *testing.T) {
+func TestForm_EscLeavesAndRestoresTheInput(t *testing.T) {
 	m, platform := connectionsApp(t, forms)
-
-	typ(m, "n")
-	answer(m, "prod")
-	answer(m, "aws")
-	answer(m, "keys")
+	newConnection(t, m, "aws", "prod")
+	choose(t, m, accessKeys)
 	answer(m, "AKIA")
-	typ(m, secret)
-	press(m, tea.KeyEscape)
+	fill(m, secret)
+	for range 3 {
+		press(m, tea.KeyEscape)
+	}
 
+	require.Nil(t, m.form)
 	require.Empty(t, platform.changes())
-	require.NotContains(t, frame(m), "Secret access key")
 	typ(m, ":abc")
 	require.Contains(t, frame(m), ":abc", "the next prompt shows what is typed")
 }
@@ -312,10 +313,8 @@ func TestForm_AFailureShowsTheErrorAndNoSecret(t *testing.T) {
 		f.failing["POST /project/shop/connection"] = 400
 	})
 
-	typ(m, "n")
-	answer(m, "prod")
-	answer(m, "aws")
-	answer(m, "keys")
+	newConnection(t, m, "aws", "prod")
+	choose(t, m, accessKeys)
 	answer(m, "AKIA")
 	answer(m, secret)
 
@@ -341,9 +340,9 @@ func TestForm_FitsASmallScreen(t *testing.T) {
 
 	typ(m, "n")
 	requireFits(t, m, 80, 20)
-	answer(m, "prod")
-	answer(m, "aws")
-	answer(m, "keyless")
+	press(m, tea.KeyEscape)
+	newConnection(t, m, "aws", "prod")
+	choose(t, m, keyless)
 	require.Contains(t, frame(m), "Role ARN")
 	requireFits(t, m, 80, 20)
 }
@@ -354,14 +353,12 @@ func TestForm_AKeylessCheckThatFailsAfterSavingClosesTheFormAndSaysSo(t *testing
 		f.failing["GET /project/shop/connection/"+newID+"/check"] = 500
 	})
 
-	typ(m, "n")
-	answer(m, "prod")
-	answer(m, "aws")
-	answer(m, "keyless")
+	newConnection(t, m, "aws", "prod")
+	choose(t, m, keyless)
 	answer(m, roleARN)
 
 	require.NotContains(t, frame(m), "New connection", "the connection is saved, so the form is closed")
-	require.Contains(t, frame(m), "saved, but the check did not run")
+	require.Contains(t, frame(m), "The check did not run")
 	enter(m)
 	require.Len(t, platform.changes(), 1, "a second enter does not save the connection again")
 }

@@ -70,7 +70,7 @@ func (m *Model) onBulkKey(key string, rows []Row) (cmd tea.Cmd, ok bool) {
 	}
 
 	switch {
-	case slices.ContainsFunc(actions, func(ra RowAction) bool { return len(ra.Form) > 0 }):
+	case slices.ContainsFunc(actions, func(ra RowAction) bool { return ra.Form != nil }):
 		m.message = fmt.Sprintf("%s works on one row: press esc to clear the selection", actions[0].Label)
 	case actions[0].Changes && cli.ReadOnly():
 		m.message = "read-only mode: nothing can be changed"

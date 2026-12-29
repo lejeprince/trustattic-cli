@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	tea "charm.land/bubbletea/v2"
 	"github.com/stretchr/testify/require"
 )
 
@@ -23,8 +22,8 @@ func TestViews_ColumnsOfTheDesign(t *testing.T) {
 	api, _ := fullAPI(t)
 	shown := map[string][]string{
 		"connections": {"NAME", "PROVIDER", "STATUS", "RESOURCES", "ISSUES"},
-		"resources":   {"NAME", "TYPE", "CONNECTION", "STATUS", "REGION"},
-		"schedules":   {"NAME", "CRON", "STATUS", "NEXT RUN", "LAST RUN", "ISSUES"},
+		"resources":   {"NAME", "TYPE", "CONNECTION", "STATUS", "REGION", "LAST SEEN"},
+		"schedules":   {"NAME", "FREQUENCY", "STATUS", "NEXT RUN", "LAST RUN", "ISSUES"},
 		"runs":        {"RUN AT", "STATUS", "DETAILS"},
 		"backups":     {"RESOURCE", "TYPE", "CONNECTION", "STATUS", "CREATED"},
 		"restores":    {"SOURCE", "STATUS", "RESTORED AS", "STARTED", "COMPLETED"},
@@ -101,7 +100,7 @@ func TestSchedules_IssuesAndPausedNextRun(t *testing.T) {
 	m, _ = startAppWith(t, "shop", withRoute("/project/p/schedule", list(paused)))
 	goTo(m, "schedules")
 	require.NotContains(t, frame(m), "2026-12-27", "a paused schedule has no next run")
-	require.Regexp(t, `DISABLED\s+-\s`, frame(m))
+	require.Regexp(t, `Paused\s+-\s`, frame(m))
 }
 
 func TestRuns_Details(t *testing.T) {
@@ -131,7 +130,7 @@ func TestBackups_ColumnsAndNewestFirst(t *testing.T) {
 		m, f = startApp(t, "shop")
 		goTo(m, "schedules")
 		if name == "runs" {
-			press(m, tea.KeyEnter)
+			typ(m, "H")
 		} else {
 			goTo(m, name)
 		}

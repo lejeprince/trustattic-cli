@@ -126,7 +126,7 @@ func TestOverview_RecentFailuresNoneOneTwo(t *testing.T) {
 	}
 }
 
-func TestOverview_CommandAndScreenShowTheSameRows(t *testing.T) {
+func TestOverview_CommandAndHomeSayTheSame(t *testing.T) {
 	platform(t, map[string]string{
 		"/project/acme/connection":   envelope(connection(id1, "STATUS_FAILED")),
 		"/project/acme/schedule":     envelope(schedule(id2, "ENABLED", id1, id3)),
@@ -137,24 +137,26 @@ func TestOverview_CommandAndScreenShowTheSameRows(t *testing.T) {
 	require.NoError(t, err)
 	var view tui.View
 	for _, v := range tui.Views(api) {
-		if v.Name == "overview" {
+		if v.Name == "home" {
 			view = v
 		}
 	}
-	require.NotEmpty(t, view.Name, "no overview screen")
+	require.NotEmpty(t, view.Name, "no home screen")
 
 	page, err := view.Fetch(context.Background(), tui.Query{Project: "acme", Page: 1, PerPage: 100})
 
 	require.NoError(t, err)
-	var fromScreen []overviewRow
-	for _, r := range page.Rows {
-		fromScreen = append(fromScreen, overviewRow{r["area"].(string), r["state"].(string), r["summary"].(string)})
-	}
 	fromCommand := overviewOf(t)
-	require.Len(t, fromScreen, len(fromCommand))
-	for _, r := range fromScreen {
-		require.Equal(t, r, fromCommand[r.Area])
+	require.Contains(t, page.Note, fromCommand["protection"].Summary)
+	section := map[string]string{"connections": "connections", "schedules": "schedules", "backups": "failures", "notifications": "notifications"}
+	for _, r := range page.Rows {
+		if row, ok := fromCommand[section[r["area"].(string)]]; ok {
+			require.Equal(t, row.State, r["state"])
+			require.Contains(t, r["summary"], row.Summary)
+			delete(section, r["area"].(string))
+		}
 	}
+	require.Empty(t, section, "a section is not on the home screen")
 }
 
 func TestOverview_OpenNotificationsNoneOneTwoAndAFullPage(t *testing.T) {

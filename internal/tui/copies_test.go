@@ -41,7 +41,7 @@ func TestCopies_FilterOnTheBackupShowsBucketAndStatus(t *testing.T) {
 
 	require.Contains(t, title(m), "Copies")
 	require.Contains(t, frame(m), "archive")
-	require.Contains(t, frame(m), "AVAILABLE")
+	require.Contains(t, frame(m), "Available")
 }
 
 func TestActions_CopyAsksForTheBucketThenWarnsAndAsks(t *testing.T) {
@@ -53,10 +53,10 @@ func TestActions_CopyAsksForTheBucketThenWarnsAndAsks(t *testing.T) {
 	require.Contains(t, footer(m), "Bucket")
 	require.Contains(t, footer(m), "costs money")
 	press(m, tea.KeyEnter)
-	require.Contains(t, footer(m), "A value is needed", "a bucket is required")
+	require.Contains(t, footer(m), "Bucket is needed", "a bucket is required")
 	require.Empty(t, platform.changes())
 
-	typ(m, "archive")
+	fill(m, "archive")
 	press(m, tea.KeyEnter)
 	require.Empty(t, platform.changes(), "the bucket is not the answer to the warning")
 	require.Contains(t, footer(m), "archive")
@@ -66,7 +66,7 @@ func TestActions_CopyAsksForTheBucketThenWarnsAndAsks(t *testing.T) {
 	require.Empty(t, platform.changes())
 
 	typ(m, "c")
-	typ(m, "archive")
+	fill(m, "archive")
 	press(m, tea.KeyEnter)
 	typ(m, "y")
 
@@ -83,7 +83,7 @@ func TestActions_CopyEscSendsNothing(t *testing.T) {
 	goTo(m, "backups")
 
 	typ(m, "c")
-	typ(m, "archive")
+	fill(m, "archive")
 	press(m, tea.KeyEnter)
 	press(m, tea.KeyEscape)
 
@@ -143,6 +143,6 @@ func TestNotifications_EnterGoesToTheSubject(t *testing.T) {
 		press(m, tea.KeyEnter)
 
 		require.Contains(t, title(m), "Details")
-		require.Contains(t, frame(m), "subject_type: disk")
+		require.Contains(t, frame(m), "Subject type  disk")
 	})
 }

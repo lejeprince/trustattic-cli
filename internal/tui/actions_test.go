@@ -228,13 +228,6 @@ func TestActions_DeleteOfAPausedScheduleThatHasRunDoesNotResumeIt(t *testing.T) 
 	require.Contains(t, footer(m), "has run")
 }
 
-// backspaces clears what a form offered as the answer.
-func backspaces(m *Model, n int) {
-	for range n {
-		press(m, tea.KeyBackspace)
-	}
-}
-
 func ownAccount(kind, permissions string) string {
 	return list(fmt.Sprintf(`{"account":{"id":%q,"name":"Jane","email":"jane@example.com","type":%q,"status":"ACTIVE"},"permissions_scope":[{"project_id":%q,"permissions":%s}]}`, meID, kind, shopID, permissions))
 }
@@ -291,9 +284,7 @@ func TestForms_EditProjectOffersTheCurrentValues(t *testing.T) {
 
 	typ(m, "e")
 	require.Contains(t, footer(m), "Shop")
-	backspaces(m, 4)
-	typ(m, "Store")
-	press(m, tea.KeyEnter)
+	answer(m, "Store")
 	press(m, tea.KeyEnter)
 
 	got := platform.changes()
@@ -306,13 +297,12 @@ func TestForms_EditProjectOffersTheCurrentValues(t *testing.T) {
 func TestForms_InviteAMember(t *testing.T) {
 	m, platform := startApp(t, "shop")
 	goTo(m, "members")
-	require.Contains(t, keysOf(m), "<i> Invite")
+	require.Contains(t, keysOf(m), "<n> Invite")
 
-	typ(m, "i")
-	typ(m, "new@example.com")
-	press(m, tea.KeyEnter)
-	typ(m, "project/view,connection/manage")
-	press(m, tea.KeyEnter)
+	typ(m, "n")
+	answer(m, "new@example.com")
+	require.Contains(t, frame(m), "Manage connections  (connection/manage)")
+	pick(t, m, "connection/manage")
 
 	got := platform.changes()
 	require.Len(t, got, 1)
@@ -325,14 +315,12 @@ func TestForms_InviteWithNoPermissionsSendsNothing(t *testing.T) {
 	m, platform := startApp(t, "shop")
 	goTo(m, "members")
 
-	typ(m, "i")
-	typ(m, "new@example.com")
-	press(m, tea.KeyEnter)
-	typ(m, ",")
-	press(m, tea.KeyEnter)
+	typ(m, "n")
+	answer(m, "new@example.com")
+	pick(t, m, "project/view")
 
 	require.Empty(t, platform.changes())
-	require.Contains(t, footer(m), "at least one permission")
+	require.Contains(t, frame(m), "pick at least one")
 }
 
 func TestForms_SetThePermissionsOfAMember(t *testing.T) {
@@ -355,12 +343,10 @@ func TestForms_SetThePermissionsToNothingSendsNothing(t *testing.T) {
 	goTo(m, "members")
 
 	typ(m, "e")
-	backspaces(m, len("project/view,project/manage,connection/manage,schedule/manage"))
-	typ(m, ",")
-	press(m, tea.KeyEnter)
+	pick(t, m, "project/view", "project/manage", "connection/manage", "schedule/manage")
 
 	require.Empty(t, platform.changes(), "an empty list is what removes a member, and that asks for the name")
-	require.Contains(t, footer(m), "at least one permission")
+	require.Contains(t, frame(m), "pick at least one")
 }
 
 func TestForms_RemoveAMemberAsksForTheName(t *testing.T) {
@@ -412,21 +398,21 @@ func TestForms_LeaveNeedsProjectManageAndSaysSo(t *testing.T) {
 	require.Empty(t, platform.changes())
 }
 
-func TestForms_NewServiceAccountResolvesProjectSlugs(t *testing.T) {
+func TestForms_NewServiceAccountPicksProjectsAndPermissions(t *testing.T) {
 	m, platform := startApp(t, "shop")
 	goTo(m, "accounts")
 
 	typ(m, "n")
-	typ(m, "ci")
-	press(m, tea.KeyEnter)
-	typ(m, "shop=project/view acme=project/view,schedule/manage")
-	press(m, tea.KeyEnter)
+	answer(m, "ci")
+	require.Contains(t, frame(m), "Acme  (acme)")
+	pick(t, m, "acme")
+	pick(t, m, "schedule/manage")
 
 	got := platform.changes()
 	require.Len(t, got, 1)
 	require.Equal(t, "POST", got[0].Method)
 	require.Equal(t, "/account", got[0].Path)
-	require.JSONEq(t, `{"name":"ci","scope":[{"project_id":"`+shopID.String()+`","permissions":["project/view"]},{"project_id":"`+acmeID+`","permissions":["project/view","schedule/manage"]}]}`, got[0].Body)
+	require.JSONEq(t, `{"name":"ci","scope":[{"project_id":"`+shopID.String()+`","permissions":["project/view","schedule/manage"]},{"project_id":"`+acmeID+`","permissions":["project/view","schedule/manage"]}]}`, got[0].Body)
 }
 
 func TestForms_EditTheOwnProfileLeavesTheScopeAlone(t *testing.T) {
@@ -448,14 +434,15 @@ func TestForms_EditTheOwnProfileLeavesTheScopeAlone(t *testing.T) {
 }
 
 func TestForms_EditAServiceAccountScopeToNothingClearsTheProject(t *testing.T) {
-	m, platform := startApp(t, "shop")
+	m, platform := startAppWith(t, "shop", withRoute("/account", ownAccount("SERVICE_ACCOUNT", `["project/view"]`)))
 	goTo(m, "accounts")
 
 	typ(m, "e")
-	press(m, tea.KeyEnter)
-	press(m, tea.KeyEnter)
-	typ(m, "shop=")
-	press(m, tea.KeyEnter)
+	skip(m, 2)
+	choose(t, m, "yes")
+	enter(m)
+	require.Contains(t, frame(m), "Pick none")
+	pick(t, m, "project/view")
 
 	got := platform.changes()
 	require.Len(t, got, 1)
@@ -470,10 +457,12 @@ func TestForms_NewTokenShowsTheKeyOnceAndCopiesIt(t *testing.T) {
 	require.Contains(t, keysOf(m), "<n> New")
 
 	typ(m, "n")
-	typ(m, "deploy")
-	press(m, tea.KeyEnter)
-	typ(m, "2027-01-31")
-	press(m, tea.KeyEnter)
+	answer(m, "deploy")
+	require.Contains(t, frame(m), "In 90 days")
+	choose(t, m, customDate)
+	answer(m, "soon")
+	require.Contains(t, frame(m), "write a date")
+	answer(m, "2027-01-31")
 
 	got := platform.changes()
 	require.Len(t, got, 1)

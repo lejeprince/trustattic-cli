@@ -100,11 +100,14 @@ func (m *Model) goTo(value string) tea.Cmd {
 		m.message = fmt.Sprintf("unknown project %q", clean(slug))
 		return nil
 	case slug != "" && slug != m.project:
-		return m.switchTo(slug, view.Name)
+		m.back = append(m.back, entry{m.screen, m.project})
+		m.screen, m.next = screen{view: view, sortCol: -1}, nil
+		m.gen++
+		return tea.Batch(m.switchProject(slug), m.fetch(false))
 	case view.Name == m.screen.view.Name && len(m.screen.scope) == 0:
 		return nil
 	}
-	m.back, m.next = nil, nil
+	m.back, m.next = append(m.back, entry{m.screen, m.project}), nil
 	m.screen = screen{view: view, sortCol: -1}
 	m.gen++
 	return m.fetch(false)

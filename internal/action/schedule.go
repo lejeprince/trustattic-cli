@@ -41,6 +41,8 @@ type ScheduleFields struct {
 	// BackupTypes are `resource_type=backup_type`; nil leaves them as they are.
 	BackupTypes                    []string
 	RetentionDays, RetentionAmount *int
+	// KeepForever removes the retention, and NoAmount its cap: the edit of a schedule that has them.
+	KeepForever, NoAmount bool
 }
 
 // CronOf is the cron expression of a preset; anything else is returned as it is.
@@ -150,14 +152,19 @@ func (f ScheduleFields) Patch() ([]byte, error) {
 		}
 		backup["backup_type"] = items
 	}
-	retention := map[string]int{}
+	retention := map[string]any{}
 	if f.RetentionDays != nil {
 		retention["days"] = *f.RetentionDays
 	}
 	if f.RetentionAmount != nil {
 		retention["amount"] = *f.RetentionAmount
 	}
-	if len(retention) > 0 {
+	if f.NoAmount {
+		retention["amount"] = nil
+	}
+	if f.KeepForever {
+		backup["retention"] = nil
+	} else if len(retention) > 0 {
 		backup["retention"] = retention
 	}
 	if len(backup) > 0 {

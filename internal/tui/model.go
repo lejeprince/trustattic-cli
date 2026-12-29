@@ -65,8 +65,6 @@ const (
 	stageName
 	// stageFields waits for the advanced fields typed out.
 	stageFields
-	// stageForm waits for the answer to the next field of the form.
-	stageForm
 	// stageCount waits for the number of rows typed out.
 	stageCount
 )
@@ -78,10 +76,8 @@ type pending struct {
 	stage stage
 	// note is what happened before, shown above the question.
 	note string
-	// answers are the fields of the form answered so far.
+	// answers are the answers of the form of the action.
 	answers []string
-	// retry is set when the last answer was empty and the field is required.
-	retry bool
 	// bulk is the rows of an action on several rows, each with the action that fits it.
 	bulk []bulkRow
 	// closeText closes the text view the question is about once it is answered.
@@ -121,6 +117,7 @@ type screen struct {
 	view     View
 	rows     []Row
 	total    int
+	note     string
 	loaded   bool
 	err      error
 	failures int
@@ -179,6 +176,8 @@ type Model struct {
 	pending *pending
 	// form is the form that is open.
 	form *formState
+	// formGen counts the forms opened, so a late answer finds its form closed.
+	formGen int
 	// editing is the document that is open in the editor.
 	editing *editState
 
@@ -368,7 +367,7 @@ func (m *Model) visibleIn(s *screen) []Row {
 }
 
 // rowsShown is how many rows the table has room for: its lines less the column titles.
-func (m *Model) rowsShown() int { return max(1, m.layout().body-1) }
+func (m *Model) rowsShown() int { return max(1, m.layout().body-1-len(m.noteLines())) }
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
@@ -391,7 +390,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tickMsg:
 		cmd = tick()
-		if !m.screen.fetching && m.screen.one == nil && m.promptKind == 0 && m.pending == nil && m.form == nil && time.Since(m.screen.lastAttempt) >= m.interval() {
+		row, _ := m.pageRow()
+		if !m.screen.fetching && (m.screen.one == nil || waits(row)) && m.promptKind == 0 && m.pending == nil && m.form == nil && time.Since(m.screen.lastAttempt) >= m.interval() {
 			cmd = tea.Batch(cmd, m.fetch(false))
 		}
 	case savedMsg:
@@ -414,10 +414,16 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.screen.related = nil
 			cmd = tea.Batch(cmd, m.fetch(false))
 		}
-	case checkMsg:
-		m.onCheck(msg)
+	case formLoadedMsg:
+		cmd = m.onFormLoaded(msg)
+	case aboutMsg:
+		m.onAbout(msg)
 	case submitMsg:
-		m.onSubmit(msg)
+		cmd = m.onSubmit(msg)
+	case linkMsg:
+		if msg.err != nil {
+			m.message = "could not open the browser, ctrl+y copies the link: " + msg.err.Error()
+		}
 	case editReadMsg:
 		cmd = m.onEditRead(msg)
 	case editorDoneMsg:
@@ -427,11 +433,16 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg:
 		cmd = m.onKey(msg)
 	case tea.PasteMsg:
-		if m.form != nil && !m.form.sending {
-			m.form.err = ""
+		if m.form != nil {
+			cmd = m.toPage(msg)
+		} else if m.promptKind != 0 || m.pending != nil {
 			m.input, cmd = m.input.Update(msg)
 		}
+	default:
+		// The questions of a form talk to themselves.
+		cmd = m.toPage(msg)
 	}
+	m.sizeForm()
 
 	// Another message takes the place of the offer.
 	if m.message != "" {
@@ -467,7 +478,7 @@ func (m *Model) onPage(msg pageMsg) tea.Cmd {
 		s.failures++
 		return nil
 	}
-	s.err, s.failures, s.loaded, s.loadedAt, s.total = nil, 0, true, msg.at, msg.page.Total
+	s.err, s.failures, s.loaded, s.loadedAt, s.total, s.note = nil, 0, true, msg.at, msg.page.Total, msg.page.Note
 	if msg.more {
 		s.rows = append(s.rows, msg.page.Rows...)
 		return nil
@@ -505,6 +516,11 @@ func (m *Model) onKey(msg tea.KeyPressMsg) tea.Cmd {
 	if m.promptKind != 0 {
 		return m.onPromptKey(msg)
 	}
+	// q is Esc where nothing is typed.
+	if key == "q" {
+		msg = tea.KeyPressMsg{Code: tea.KeyEscape}
+		key = "esc"
+	}
 	if key == "ctrl+e" {
 		m.compact = !m.compact
 		return nil
@@ -517,7 +533,7 @@ func (m *Model) onKey(msg tea.KeyPressMsg) tea.Cmd {
 		// Stay on the same kind of screen: its parent when it needs a row of one, the connections when it belongs to no project.
 		name := s.view.Name
 		if s.view.Global {
-			name = "connections"
+			name = "home"
 		} else if s.view.Parent != "" {
 			name = s.view.Parent
 		}
@@ -530,6 +546,10 @@ func (m *Model) onKey(msg tea.KeyPressMsg) tea.Cmd {
 		case key == "c" && m.copy != "":
 			m.message = "copied to the clipboard"
 			return tea.SetClipboard(m.copy)
+		case key == "home" || key == "g":
+			m.viewport.GotoTop()
+		case key == "end" || key == "G":
+			m.viewport.GotoBottom()
 		default:
 			m.viewport, _ = m.viewport.Update(msg)
 		}
@@ -551,6 +571,9 @@ func (m *Model) onKey(msg tea.KeyPressMsg) tea.Cmd {
 	if cmd, ok := m.onOpenKey(key); ok {
 		return cmd
 	}
+	if cmd, ok := m.onLinkKey(key); ok {
+		return cmd
+	}
 	switch key {
 	case ":", "/":
 		return m.openPrompt(rune(key[0]))
@@ -565,7 +588,24 @@ func (m *Model) onKey(msg tea.KeyPressMsg) tea.Cmd {
 			s.text = ""
 		case len(m.back) > 0:
 			return m.goBack()
+		default:
+			m.message = "this is the first screen: :q or ctrl+c quits"
 		}
+	case "tab", "right":
+		return m.moveTab(1)
+	case "shift+tab", "left":
+		return m.moveTab(-1)
+	case "f":
+		if len(s.view.Picks) == 0 {
+			m.message = "this screen has no filters, / searches its rows"
+			return nil
+		}
+		return m.openFilter()
+	case "n":
+		if s.view.Name == "home" {
+			return m.addFromHome()
+		}
+		m.message = "nothing can be added here: n adds a connection, a schedule, a member, a project, an account or a token"
 	case "enter", "d":
 		if s.cursor >= len(rows) {
 			break
@@ -726,14 +766,21 @@ func (m *Model) onActionKey(key string) (cmd tea.Cmd, ok bool) {
 
 // ask starts the confirmation the action needs; an action that needs none runs.
 func (m *Model) ask(ra RowAction, row Row, note string) tea.Cmd {
+	if ra.Form != nil {
+		title := strings.ToUpper(ra.Label[:1]) + ra.Label[1:] + " " + ra.Noun
+		if !ra.Create {
+			title += " " + cmp.Or(rowName(row), shortID(text(row["id"])))
+		}
+		f := &formState{title: title, act: &ra, row: row, about: About{Text: ra.Action.Warning}}
+		if m.service && ra.Action.ServiceWarning != "" {
+			f.about.Text = strings.TrimSpace(f.about.Text + " " + ra.Action.ServiceWarning)
+		}
+		project := m.project
+		return m.startForm(f, func(ctx context.Context) ([]Step, error) { return ra.Form(ctx, project, row) })
+	}
 	p := &pending{act: ra, row: row, note: note}
 	if m.service {
 		p.note = strings.TrimSpace(note + " " + ra.Action.ServiceWarning)
-	}
-	if len(ra.Form) > 0 {
-		p.stage = stageForm
-		m.pending = p
-		return m.askField(p)
 	}
 	switch ra.Action.Confirm {
 	case action.ConfirmNone:
@@ -747,17 +794,6 @@ func (m *Model) ask(ra RowAction, row Row, note string) tea.Cmd {
 	}
 	m.pending = p
 	return nil
-}
-
-// askField puts the next question of the form to the input.
-func (m *Model) askField(p *pending) tea.Cmd {
-	field := p.act.Form[len(p.answers)]
-	m.input.Prompt = field.Prompt
-	m.input.SetValue("")
-	if field.Initial != nil {
-		m.input.SetValue(field.Initial(p.row))
-	}
-	return m.input.Focus()
 }
 
 // run sends the action. The key was the confirmation; writes are never repeated.
@@ -810,23 +846,6 @@ func (m *Model) onPendingKey(msg tea.KeyPressMsg) tea.Cmd {
 		}
 		return m.runBulk(p)
 	}
-	if p.stage == stageForm {
-		if typed == "" && p.act.Form[len(p.answers)].Required {
-			p.retry = true
-			return nil
-		}
-		p.retry = false
-		p.answers = append(p.answers, typed)
-		if len(p.answers) < len(p.act.Form) {
-			return m.askField(p)
-		}
-		if p.act.Action.Confirm == action.ConfirmYes {
-			p.stage = stageAsk
-			m.input.Blur()
-			return nil
-		}
-		return m.run(p, p.answers...)
-	}
 	if p.stage == stageName {
 		if typed != rowName(p.row) {
 			m.clearPending()
@@ -839,6 +858,12 @@ func (m *Model) onPendingKey(msg tea.KeyPressMsg) tea.Cmd {
 }
 
 func (m *Model) onAction(msg actionMsg) tea.Cmd {
+	if m.form != nil && m.form.sending {
+		if msg.err != nil {
+			return m.formFailed(msg.err)
+		}
+		m.form = nil
+	}
 	// The next refresh shows what the action changed.
 	m.screen.lastAttempt = time.Time{}
 	m.staleLists()
@@ -873,8 +898,10 @@ func (m *Model) onAction(msg actionMsg) tea.Cmd {
 		m.showText(msg.act.Label+" "+msg.act.Noun, msg.report)
 	default:
 		m.message = fmt.Sprintf("Done: %s %s", msg.act.Label, msg.act.Noun)
-		if target, ok := enterTarget(m.screen.view, msg.row); ok && msg.act.Then != "" && here {
-			m.offer(m.message, msg.act.Then, func(m *Model) tea.Cmd { return m.open(target) })
+		for _, link := range m.screen.view.Links {
+			if here && link.Key == msg.act.Then {
+				m.offer(m.message, "View "+strings.ToLower(link.Label), func(m *Model) tea.Cmd { return m.open(link.target(msg.row)) })
+			}
 		}
 	}
 	return nil
@@ -905,13 +932,6 @@ func enterTarget(v View, r Row) (Target, bool) {
 func (m *Model) pendingText() string {
 	p := m.pending
 	label := strings.ToUpper(p.act.Label[:1]) + p.act.Label[1:]
-	if p.stage == stageForm {
-		out := p.note + " " + label + " " + p.act.Noun + ". " + p.act.Action.Warning
-		if p.retry {
-			out += " A value is needed."
-		}
-		return strings.TrimSpace(out) + "\n" + m.input.View()
-	}
 	if p.stage == stageCount {
 		out := fmt.Sprintf("%s %s %d %ss? %s", p.note, label, len(p.bulk), p.act.Noun, p.act.Action.Warning)
 		return strings.TrimSpace(out) + "\n" + m.input.View()
@@ -980,13 +1000,15 @@ func (m *Model) goBack() tea.Cmd {
 	return tea.Batch(project, m.fetch(false))
 }
 
-// switchTo opens the screen in the project with no way back, no scope and no filters.
+// switchTo opens the screen in the project under its home, with no scope and no filters.
 func (m *Model) switchTo(slug, screenName string) tea.Cmd {
-	m.back, m.mode, m.copy, m.next = nil, modeList, "", nil
+	m.back, m.mode, m.copy, m.next = m.screensAbove(screenName, slug), modeList, "", nil
 	m.screen = screen{view: m.views[slices.IndexFunc(m.views, func(v View) bool { return v.Name == screenName })], sortCol: -1}
 	m.gen++
-	switched := m.switchProject(slug)
-	return tea.Batch(switched, m.fetch(false))
+	if slug == m.project {
+		return m.fetch(false)
+	}
+	return tea.Batch(m.switchProject(slug), m.fetch(false))
 }
 
 // switchProject makes the project current and reloads the header. A project is remembered, so the next start opens on it.

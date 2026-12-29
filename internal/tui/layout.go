@@ -13,7 +13,7 @@ import (
 )
 
 // layout is how many lines each part of the screen gets; body is the lines inside the table's frame.
-type layout struct{ header, prompt, body int }
+type layout struct{ header, prompt, tabs, body int }
 
 // layout gives the header six lines, or one on a small terminal; the frame, the breadcrumbs and the message line are always there.
 func (m *Model) layout() layout {
@@ -24,7 +24,10 @@ func (m *Model) layout() layout {
 	if m.promptKind != 0 {
 		l.prompt = 3
 	}
-	l.body = max(1, m.height-l.header-l.prompt-4)
+	if m.tabs() != nil && m.height >= 12 {
+		l.tabs = 1
+	}
+	l.body = max(1, m.height-l.header-l.prompt-l.tabs-4)
 	return l
 }
 
@@ -68,14 +71,12 @@ func over(table, box []string, width int) []string {
 	return out
 }
 
-// dialog is the open question or form in a frame, or nil when none is open.
+// dialog is the open question in a frame, or nil when none is open.
 func (m *Model) dialog() []string {
 	var text string
 	switch {
 	case m.pending != nil:
 		text = m.pendingText()
-	case m.form != nil:
-		text = m.formText()
 	default:
 		return nil
 	}
@@ -95,6 +96,9 @@ func (m *Model) textDialog() []string {
 // tableTitle is `Kind(project/row)[count]</filter>`, or the title of the text on show.
 func (m *Model) tableTitle() string {
 	s := &m.screen
+	if m.form != nil {
+		return m.formTitle()
+	}
 	if m.mode == modeText {
 		return " " + bold.Render(clean(m.textTitle)) + " "
 	}
@@ -142,8 +146,30 @@ func (m *Model) crumbs() string {
 		parts = append(parts, m.crumbsOf(e.screen)...)
 	}
 	parts = append(parts, m.crumbsOf(m.screen)...)
+	// The screen on show stays in sight: a long way back is cut at its start.
+	for len(parts) > 1 && ansi.StringWidth(strings.Join(parts, " "))+3 > m.width {
+		parts = parts[1:]
+		parts[0] = "…"
+		if len(parts) > 1 {
+			continue
+		}
+		parts = m.crumbsOf(m.screen)
+		break
+	}
 	parts[len(parts)-1] = reverse.Render(parts[len(parts)-1])
 	return " " + strings.Join(parts, " ")
+}
+
+// noteLines is the line over the table, wrapped, and an empty line under it.
+func (m *Model) noteLines() []string {
+	if m.screen.note == "" || m.width < 10 {
+		return nil
+	}
+	lines := strings.Split(ansi.Wrap(m.screen.note, m.width-4, ""), "\n")
+	for i := range lines {
+		lines[i] = " " + lines[i]
+	}
+	return append(lines, "")
 }
 
 // messageLine is the message of the last key, else what is wrong with the data on show.
@@ -179,6 +205,9 @@ func (m *Model) canAdd() bool {
 // bodyLines are the lines inside the table's frame.
 func (m *Model) bodyLines(l layout) []string {
 	s := &m.screen
+	if m.form != nil {
+		return m.formLines()
+	}
 	if m.mode == modeText {
 		lines := strings.Split(m.viewport.View(), "\n")
 		for _, line := range m.textDialog() {
@@ -196,12 +225,13 @@ func (m *Model) bodyLines(l layout) []string {
 		return strings.Split(ansi.Wrap(" Failed: "+clean(s.err.Error())+"\n Retrying every "+m.interval().String()+".", inner, ""), "\n")
 	case !s.loaded:
 		return []string{" Loading…"}
-	case len(rows) == 0 && s.text == "" && len(s.filters) == 0 && m.canAdd():
+	case len(rows) == 0 && s.text == "" && len(s.filters) == 0 && m.canAdd() && (s.view.Form == nil || !s.view.Form.Seeded):
 		return []string{fmt.Sprintf(" No %s here yet. Press n to add one.", strings.ToLower(clean(s.view.Title)))}
 	case len(rows) == 0:
 		return []string{" No rows."}
 	}
-	return m.tableLines(rows, l.body, inner)
+	note := m.noteLines()
+	return slices.Concat(note, m.tableLines(rows, l.body-len(note), inner))
 }
 
 // frame is the whole screen: header, prompt, framed table, breadcrumbs and message, height lines of at most width.
@@ -213,6 +243,9 @@ func (m *Model) frame() string {
 	lines := m.headerLines(l.header)
 	if l.prompt > 0 {
 		lines = append(lines, boxed("", []string{m.input.View()}, m.width, l.prompt)...)
+	}
+	if l.tabs > 0 {
+		lines = append(lines, m.tabLine())
 	}
 	table := boxed(m.tableTitle(), m.bodyLines(l), m.width, l.body+2)
 	if box := m.dialog(); box != nil && m.mode != modeText && !m.screen.panel {

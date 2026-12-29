@@ -19,6 +19,7 @@ var (
 	statusYellow = lipgloss.Color("3")
 	statusRed    = lipgloss.Color("1")
 	statusGrey   = lipgloss.Color("8")
+	linkColour   = lipgloss.Color("6")
 )
 
 var (
@@ -27,26 +28,53 @@ var (
 	reverse = lipgloss.NewStyle().Reverse(true)
 )
 
-const help = ` :       go to a screen, such as :projects; :backups shop opens it in that project; tab completes
- /       filter the loaded rows; /key=value filters in the API; /connection=name filters by a name
- 1-9     switch to the numbered project and stay on the same kind of screen
- u       on the projects screen: use the project under the cursor
- Enter   open what is under the row, or its details
- d       the details page of the row; Tab and Shift-Tab move over its links, Enter follows one, Esc goes back
- o       the connection of the row
- v       open what comes next, when the message offers it: the runs of a schedule, the restores of a backup, a saved connection
- y       the row as YAML
- s, S    sort by the next column, reverse the order
- Space   select the row; an action then works on all selected rows
- Esc     back, or clear the selection and the filter
- r, p    run or restore, pause or resume the row
- c       check a connection, copy a backup to a bucket
- n, e    new item, edit the row; on a schedule e edits it as YAML in $EDITOR (members: i invites, l leaves)
- ctrl+d  delete, remove or revoke the row
- ctrl+r  refresh now
- ctrl+e  show or hide the header
- ?       this help
- :q      quit (ctrl+c too)`
+const help = ` Moving around
+ Enter        the details of the row; on Home, on projects and on accounts it opens the row
+ Esc, q       back to the screen before; first it clears the selection and the filter
+ Tab, right   the next section, as in the bar over the table; Shift-Tab, left for the one before
+ :            go to a screen, such as :resources; :backups shop opens it in that project; tab completes
+ 1-9          switch to the numbered project and stay on the same kind of screen
+
+ What belongs to the row, in a table and on its details
+ R            resources of a connection or a schedule
+ B            backups of a connection, a resource, a schedule or a run
+ T            restores of a resource or a backup
+ H            history of a schedule
+ P            copies of a backup
+ o            the connection of the row
+
+ On a details page
+ up, down     move over the links; Enter opens the link or copies the value; Tab works too
+
+ Finding
+ f            filter by type, connection, region, tag or status, picked from lists
+ /            search the loaded rows; /connection=name and /key=value filter in the API
+ s, S         sort by the next column, reverse the order
+
+ Changing
+ n            new connection, schedule, member, project, account or token; on resources a schedule of the selected ones
+ e            edit the row
+ E            edit a schedule as YAML in $EDITOR
+ Space        select the row; an action then works on all selected rows
+ r, p         run a schedule or restore a backup, pause or resume a schedule
+ c            check a connection, copy a backup to a bucket
+ ctrl+d       delete, remove or revoke the row
+ l            on members: leave the project
+ u            on projects: use the project without opening it
+ v            open what comes next, when the message offers it
+
+ In a form
+ Enter        the next question, and at the end save
+ Space        pick in a list of several; / finds in the list
+ Esc          the page before, and on the first page cancel
+ ctrl+s       apply the filters without going through the other lists
+ ctrl+o       open the link in the browser; ctrl+y copies it
+
+ y            the row as YAML
+ ctrl+r       refresh now
+ ctrl+e       show or hide the header
+ ?            this help
+ :q, ctrl+c   quit`
 
 // clean drops control characters: text from a customer's cloud must not move
 // the cursor or send commands to the terminal.
@@ -101,15 +129,16 @@ func (m *Model) cell(r Row, c Column) string {
 	if c.Cell != nil {
 		return clean(c.Cell(m, r))
 	}
+	if c.Status {
+		return statusWord(m.screen.view.Name, text(lookup(r, c.Key)))
+	}
 	return fieldCell(r, c)
 }
 
-// fieldCell is the field of the row at the key of the column, made readable: a status without its prefix, the last part of a cloud id, a time in local time.
+// fieldCell is the field of the row at the key of the column, made readable: the last part of a cloud id, a time in local time.
 func fieldCell(r Row, c Column) string {
 	full := text(lookup(r, c.Key))
 	switch {
-	case c.Status:
-		return strings.TrimPrefix(full, "STATUS_")
 	case c.ProviderID:
 		return cmp.Or(full[strings.LastIndexAny(full, ":/")+1:], "unknown")
 	}
@@ -119,20 +148,76 @@ func fieldCell(r Row, c Column) string {
 	return full
 }
 
-// details is a row as `key: value` lines, sorted by key.
+// words is a field name as a label: created_at is Created at.
+func words(key string) string {
+	key = strings.TrimSpace(strings.ReplaceAll(clean(key), "_", " "))
+	if key == "" {
+		return ""
+	}
+	key = strings.ToUpper(key[:1]) + key[1:]
+	if rest, ok := strings.CutSuffix(key, " id"); ok {
+		return rest + " ID"
+	}
+	if key == "Id" {
+		return "ID"
+	}
+	return key
+}
+
+// details is a row as aligned labels and values: plain fields first, then each object and list under its name.
 func details(r Row) string {
-	lines := make(map[string]string, len(r))
-	for k, v := range r {
-		lines[clean(k)] = text(v)
-		if at, err := time.Parse(time.RFC3339, text(v)); err == nil {
-			lines[clean(k)] = at.Local().Format("2006-01-02 15:04:05 MST")
+	var b strings.Builder
+	writeDetails(&b, r, " ")
+	return b.String()
+}
+
+func writeDetails(b *strings.Builder, fields map[string]any, indent string) {
+	nested := func(v any) bool {
+		switch v := v.(type) {
+		case map[string]any:
+			return len(v) > 0
+		case []any:
+			return slices.ContainsFunc(v, func(item any) bool { _, plain := item.(string); return !plain })
+		}
+		return false
+	}
+	width := 0
+	for k, v := range fields {
+		if !nested(v) {
+			width = max(width, lipgloss.Width(words(k)))
 		}
 	}
-	var b strings.Builder
-	for _, k := range slices.Sorted(maps.Keys(lines)) {
-		fmt.Fprintf(&b, "%s: %s\n", k, lines[k])
+	keys := slices.Sorted(maps.Keys(fields))
+	for _, k := range keys {
+		if nested(fields[k]) {
+			continue
+		}
+		value := cmp.Or(local(fields[k]), text(fields[k]))
+		if fields[k] == nil || value == "" || value == "{}" || value == "[]" {
+			value = "—"
+		}
+		b.WriteString(indent + fit(words(k), width) + "  " + value + "\n")
 	}
-	return b.String()
+	for _, k := range keys {
+		if !nested(fields[k]) {
+			continue
+		}
+		b.WriteString("\n" + indent + bold.Render(words(k)) + "\n")
+		if object, ok := fields[k].(map[string]any); ok {
+			writeDetails(b, object, indent+"  ")
+			continue
+		}
+		for i, item := range fields[k].([]any) {
+			if i > 0 {
+				b.WriteString("\n")
+			}
+			if object, ok := item.(map[string]any); ok {
+				writeDetails(b, object, indent+"  ")
+			} else {
+				b.WriteString(indent + "  " + text(item) + "\n")
+			}
+		}
+	}
 }
 
 // statusColour is the style of a row in this state: failed, degraded and missing red, waiting yellow, switched off grey, anything else plain.

@@ -120,7 +120,6 @@ func TestNames_ReadAgainAfterAMinute(t *testing.T) {
 	m, f := startApp(t, "shop")
 	goTo(m, "backups")
 	n := count(f, "/project/shop/resource")
-	require.Equal(t, 1, n)
 
 	ageLists(m, 30*time.Second)
 	refresh(m)

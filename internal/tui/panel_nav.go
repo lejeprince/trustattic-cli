@@ -10,6 +10,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/trustattic/trustattic-cli/internal/action"
 	"github.com/trustattic/trustattic-cli/internal/client"
@@ -199,7 +200,14 @@ func (m *Model) renderPage(width int) (lines []string, at []int) {
 		if l.stop != nil {
 			at = append(at, len(lines))
 		}
+		opens := l.stop != nil && l.stop.copy == ""
+		if opens {
+			parts[len(parts)-1] += " ›"
+		}
 		for i, part := range parts {
+			if opens && !focused {
+				part = lipgloss.NewStyle().Foreground(linkColour).Render(part)
+			}
 			line := strings.Repeat(" ", indent) + part
 			if i == 0 {
 				line = map[bool]string{true: "> ", false: "  "}[focused] + fit(clean(l.label), labels) + "  " + part
@@ -223,7 +231,7 @@ func (m *Model) follow() tea.Cmd {
 	switch st := stops[s.focus-1]; {
 	case st.table != nil:
 		target := *st.table
-		target.Name = rowName(row)
+		target.Name = cmp.Or(target.Name, rowName(row))
 		return m.open(target)
 	case st.item != nil:
 		return m.openItem(*st.item)
@@ -261,7 +269,13 @@ func (m *Model) onPanelKey(msg tea.KeyPressMsg) (cmd tea.Cmd, ok bool) {
 		return nil, true
 	case "enter":
 		return m.follow(), true
-	case "up", "down", "pgup", "pgdown", "k", "j":
+	case "down", "j":
+		m.moveInPage(1)
+		return nil, true
+	case "up", "k":
+		m.moveInPage(-1)
+		return nil, true
+	case "pgup", "pgdown":
 		m.viewport, _ = m.viewport.Update(msg)
 		return nil, true
 	case "home", "g":
@@ -270,7 +284,7 @@ func (m *Model) onPanelKey(msg tea.KeyPressMsg) (cmd tea.Cmd, ok bool) {
 	case "end", "G":
 		m.viewport.GotoBottom()
 		return nil, true
-	case "d", "s", "S", "space", " ", "/":
+	case "d", "f", "s", "S", "space", " ", "/":
 		return nil, true
 	}
 	return nil, false

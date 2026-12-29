@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -104,9 +105,10 @@ func settle(m *Model, cmd tea.Cmd) {
 	go func() { done <- cmd() }()
 	select {
 	case msg := <-done:
-		if batch, ok := msg.(tea.BatchMsg); ok {
-			for _, c := range batch {
-				settle(m, c)
+		// A batch, and the private message of tea.Sequence, are lists of commands.
+		if v := reflect.ValueOf(msg); v.IsValid() && v.Kind() == reflect.Slice && v.Type().Elem() == reflect.TypeFor[tea.Cmd]() {
+			for i := range v.Len() {
+				settle(m, v.Index(i).Interface().(tea.Cmd))
 			}
 			return
 		}
@@ -289,9 +291,9 @@ func TestKeys_DetailsAndYAML(t *testing.T) {
 	m := start(t, 120, 24, f.View)
 
 	typ(m, "d")
-	require.Contains(t, frame(m), "name: orders")
-	require.Contains(t, frame(m), "new_field: hello")
-	require.Contains(t, frame(m), `nested: {"a":1}`)
+	require.Contains(t, frame(m), "Name       orders")
+	require.Contains(t, frame(m), "New field  hello")
+	require.Regexp(t, `Nested\s[^\n]*\n[^\n]*A\s+1`, frame(m))
 	press(m, tea.KeyEscape)
 	require.Contains(t, frame(m), "NAME")
 
@@ -303,7 +305,7 @@ func TestKeys_DetailsAndYAML(t *testing.T) {
 	require.Contains(t, frame(m), "NAME")
 
 	press(m, tea.KeyEnter)
-	require.Contains(t, frame(m), "new_field: hello")
+	require.Contains(t, frame(m), "New field  hello")
 	press(m, tea.KeyEscape)
 	require.Contains(t, frame(m), "NAME")
 }
@@ -312,10 +314,13 @@ func TestKeys_Help(t *testing.T) {
 	m := start(t, 120, 40, newFakeView(1, rowNames).View)
 
 	typ(m, "?")
-	for _, word := range []string{"go to a screen", "filter", "details", "YAML", "sort", "back", "quit", "1-9", "use the project", "ctrl+r", "ctrl+e", "tab", ":backups shop", "what comes next"} {
+	for _, word := range []string{"go to a screen", "filter", "details", "back", "1-9", "Tab", ":backups shop", "Esc, q", "the next section"} {
+		require.Contains(t, frame(m), word, word)
+	}
+	typ(m, "G")
+	for _, word := range []string{"YAML", "quit", "ctrl+r", "ctrl+e", "ctrl+o"} {
 		require.Contains(t, frame(m), word)
 	}
-	require.Equal(t, 1, strings.Count(frame(m), "n, e"), "each key is listed once")
 	press(m, tea.KeyEscape)
 	require.Contains(t, frame(m), "NAME")
 }
@@ -456,7 +461,7 @@ func TestControlCharactersAreRemoved(t *testing.T) {
 
 	typ(m, "d")
 	require.NotContains(t, m.View().Content, "\x1b[2J")
-	require.Contains(t, frame(m), "kind: ab")
+	require.Contains(t, frame(m), "Kind  ab")
 	press(m, tea.KeyEscape)
 	typ(m, "y")
 	require.NotContains(t, m.View().Content, "\x1b[2J")

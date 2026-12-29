@@ -33,13 +33,13 @@ func TestScreen_LooksLikeK9s(t *testing.T) {
 	for _, want := range []string{"Project: shop", "Account: jane@example.com", "Access:", "API:     ok", "Version: test", "<1> acme", "<2> shop", "<enter>", "Resources", "<c>", "Check"} {
 		require.Contains(t, h, want)
 	}
-	require.Len(t, strings.Split(h, "\n"), 6)
+	require.Len(t, strings.Split(h, "\n"), 7, "the header and the tabs")
 	require.Contains(t, title(m), " Connections(shop)[1] ")
 	require.Contains(t, footer(m), "<connections>")
 
-	press(m, tea.KeyEnter)
+	typ(m, "R")
 	require.Contains(t, title(m), " Resources(shop/prod-aws)[1] ")
-	require.Contains(t, footer(m), "<connections> <resources>")
+	require.Contains(t, footer(m), "<home> <connections> <resources>")
 }
 
 func TestScreen_ReadOnlyIsNextToTheProject(t *testing.T) {
@@ -139,7 +139,7 @@ func TestTimes_AreLocal(t *testing.T) {
 	require.NotContains(t, frame(m), "03:00:00")
 
 	typ(m, "d")
-	require.Contains(t, frame(m), "created_at: 2026-12-27 03:00:00 TST")
+	require.Contains(t, frame(m), "Created at  2026-12-27 03:00:00 TST")
 	press(m, tea.KeyEscape)
 
 	typ(m, "y")
@@ -196,11 +196,8 @@ func TestDialog_InputStaysVisible(t *testing.T) {
 	m, _ := startApp(t, "shop")
 	send(m, tea.WindowSizeMsg{Width: 80, Height: 24})
 	goTo(m, "connections")
-	typ(m, "n")
-	for _, answer := range []string{"prod", "aws", "keyless"} {
-		typ(m, answer)
-		press(m, tea.KeyEnter)
-	}
+	newConnection(t, m, "aws", "prod")
+	choose(t, m, keyless)
 	require.Contains(t, frame(m), "Role ARN")
 	require.Contains(t, frame(m), "> ", "the input is on screen")
 	lines := frameLines(m)

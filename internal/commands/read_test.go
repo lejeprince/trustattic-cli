@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/spf13/cobra"
@@ -42,8 +43,11 @@ type call struct {
 func platform(t *testing.T, routes map[string]string) *[]call {
 	t.Helper()
 	calls := &[]call{}
+	var mu sync.Mutex
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
 		*calls = append(*calls, call{r.URL.Path, r.URL.Query(), r.Header.Get("X-Auth-Token")})
+		mu.Unlock()
 		body, ok := routes[r.URL.Path]
 		if !ok {
 			http.NotFound(w, r)

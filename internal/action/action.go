@@ -47,7 +47,7 @@ var All = []Action{
 	{ID: "connection.list", Operations: []string{"ConnectionGet"}, Permission: ProjectView},
 	{ID: "connection.get", Operations: []string{"ConnectionGet"}, Permission: ProjectView},
 	{ID: "connection.check", Operations: []string{"ConnectionCheck"}, Permission: ConnectionManage},
-	{ID: "connection.create", Operations: []string{"ConnectionPost"}, Permission: ConnectionManage, Confirm: ConfirmYes},
+	{ID: "connection.create", Operations: []string{"ConnectionPost", "CommonExternalTypes"}, Permission: ConnectionManage, Confirm: ConfirmYes},
 	{ID: "connection.update", Operations: []string{"ConnectionPut"}, Permission: ConnectionManage, Confirm: ConfirmYes},
 	{ID: "connection.keyless", Operations: []string{"ConnectionKeylessGet"}, Permission: ConnectionManage},
 	{ID: "connection.delete", Operations: []string{"ConnectionDelete"}, Permission: ConnectionManage, Confirm: ConfirmType,

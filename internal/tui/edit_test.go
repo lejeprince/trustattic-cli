@@ -49,7 +49,7 @@ func TestYAMLEdit_OpensTheEditorOnTheScheduleAsYAML(t *testing.T) {
 	m, _, dir := editing(t, existingDoc)
 	require.Contains(t, keysOf(m), "<e> Edit")
 
-	typ(m, "e")
+	typ(m, "E")
 
 	path := editorFile(t, dir)
 	require.NotEmpty(t, path)
@@ -66,7 +66,7 @@ func TestYAMLEdit_OpensTheEditorOnTheScheduleAsYAML(t *testing.T) {
 
 func TestYAMLEdit_ShowsTheDifferenceAndSendsTheWholeScheduleOnYes(t *testing.T) {
 	m, platform, dir := editing(t, existingDoc)
-	typ(m, "e")
+	typ(m, "E")
 
 	saveAs(t, m, dir, func(text string) string { return strings.Replace(text, "name: nightly", "name: nightly-v2", 1) })
 
@@ -89,7 +89,7 @@ func TestYAMLEdit_ShowsTheDifferenceAndSendsTheWholeScheduleOnYes(t *testing.T) 
 
 func TestYAMLEdit_AnswerNoSendsNothing(t *testing.T) {
 	m, platform, dir := editing(t, existingDoc)
-	typ(m, "e")
+	typ(m, "E")
 	saveAs(t, m, dir, func(text string) string { return strings.Replace(text, "name: nightly", "name: other", 1) })
 
 	typ(m, "n")
@@ -100,9 +100,9 @@ func TestYAMLEdit_AnswerNoSendsNothing(t *testing.T) {
 
 func TestYAMLEdit_EmptyListsAndUnknownFieldsSurvive(t *testing.T) {
 	doc := `{"id":"` + schedID + `","name":"nightly","cron_expression":"0 2 * * *","status":"ENABLED","future_field":null,` +
-		`"selector":` + emptyLists + `,"settings":{"backup":{"retention":{"days":30}},"future":[1,2.5,{"a":[]}]},"next_run":"2026-12-27T02:00:00Z"}`
+		`"selector":` + `{"connection_ids":[],"provider_regions":[],"regions":[],"resource_ids":[],"resource_types":[],"tags":[]}` + `,"settings":{"backup":{"retention":{"days":30}},"future":[1,2.5,{"a":[]}]},"next_run":"2026-12-27T02:00:00Z"}`
 	m, platform, dir := editing(t, doc)
-	typ(m, "e")
+	typ(m, "E")
 
 	saveAs(t, m, dir, func(text string) string {
 		require.Contains(t, text, "tags: []")
@@ -117,7 +117,7 @@ func TestYAMLEdit_EmptyListsAndUnknownFieldsSurvive(t *testing.T) {
 
 func TestYAMLEdit_NothingChangedSendsNothing(t *testing.T) {
 	m, platform, dir := editing(t, existingDoc)
-	typ(m, "e")
+	typ(m, "E")
 
 	saveAs(t, m, dir, func(text string) string { return text })
 
@@ -128,7 +128,7 @@ func TestYAMLEdit_NothingChangedSendsNothing(t *testing.T) {
 
 func TestYAMLEdit_AScheduleChangedMeanwhileSendsNothing(t *testing.T) {
 	m, platform, dir := editing(t, existingDoc)
-	typ(m, "e")
+	typ(m, "E")
 	saveAs(t, m, dir, func(text string) string { return strings.Replace(text, "name: nightly", "name: mine", 1) })
 	platform.mu.Lock()
 	platform.routes["/project/p/schedule"] = list(strings.Replace(existingDoc, `"name":"nightly"`, `"name":"theirs"`, 1))
@@ -140,7 +140,7 @@ func TestYAMLEdit_AScheduleChangedMeanwhileSendsNothing(t *testing.T) {
 	require.Contains(t, footer(m), "changed")
 	require.Contains(t, footer(m), "nothing was sent")
 
-	typ(m, "e")
+	typ(m, "E")
 	text, err := os.ReadFile(editorFile(t, dir))
 	require.NoError(t, err)
 	require.Contains(t, string(text), "name: theirs", "opening it again starts from the new version")
@@ -148,7 +148,7 @@ func TestYAMLEdit_AScheduleChangedMeanwhileSendsNothing(t *testing.T) {
 
 func TestYAMLEdit_ARunMeanwhileIsNotAChange(t *testing.T) {
 	m, platform, dir := editing(t, existingDoc)
-	typ(m, "e")
+	typ(m, "E")
 	saveAs(t, m, dir, func(text string) string { return strings.Replace(text, "name: nightly", "name: mine", 1) })
 	platform.mu.Lock()
 	platform.routes["/project/p/schedule"] = list(strings.Replace(existingDoc, `"next_run":"2026-12-27T02:00:00Z"`, `"next_run":"2026-12-28T02:00:00Z","last_run":"2026-12-27T02:00:00Z"`, 1))
@@ -162,7 +162,7 @@ func TestYAMLEdit_ARunMeanwhileIsNotAChange(t *testing.T) {
 func TestYAMLEdit_APausedScheduleIsNotEditable(t *testing.T) {
 	m, platform, dir := editing(t, strings.Replace(existingDoc, `"ENABLED"`, `"DISABLED"`, 1))
 
-	typ(m, "e")
+	typ(m, "E")
 
 	require.Contains(t, footer(m), "paused")
 	require.Contains(t, footer(m), "resume")
@@ -172,7 +172,7 @@ func TestYAMLEdit_APausedScheduleIsNotEditable(t *testing.T) {
 
 func TestYAMLEdit_InvalidYAMLSendsNothing(t *testing.T) {
 	m, platform, dir := editing(t, existingDoc)
-	typ(m, "e")
+	typ(m, "E")
 
 	saveAs(t, m, dir, func(string) string { return "name: [unclosed" })
 
@@ -185,7 +185,7 @@ func TestYAMLEdit_NeedsAnEditor(t *testing.T) {
 	m, platform, dir := editing(t, existingDoc)
 	t.Setenv("EDITOR", "")
 
-	typ(m, "e")
+	typ(m, "E")
 
 	require.Contains(t, footer(m), "$EDITOR")
 	require.Empty(t, editorFile(t, dir))
@@ -196,7 +196,7 @@ func TestYAMLEdit_AnEditorOfOnlyBlanksIsNoEditor(t *testing.T) {
 	m, platform, dir := editing(t, existingDoc)
 	t.Setenv("EDITOR", "  ")
 
-	typ(m, "e")
+	typ(m, "E")
 
 	require.Contains(t, footer(m), "$EDITOR")
 	require.Empty(t, editorFile(t, dir))
@@ -208,7 +208,7 @@ func TestYAMLEdit_ReadOnlyAndPermission(t *testing.T) {
 		t.Setenv("TRUSTATTIC_READONLY", "1")
 		m, platform, dir := editing(t, existingDoc)
 
-		typ(m, "e")
+		typ(m, "E")
 
 		require.Contains(t, footer(m), "read-only")
 		require.Empty(t, editorFile(t, dir))
@@ -222,7 +222,7 @@ func TestYAMLEdit_ReadOnlyAndPermission(t *testing.T) {
 			f.routes["/account"] = list(strings.Replace(accountRow(meID, "Jane", "jane@example.com"), `,"schedule/manage"`, "", 1))
 		})
 
-		typ(m, "e")
+		typ(m, "E")
 
 		require.Contains(t, footer(m), "schedule/manage")
 		require.Empty(t, editorFile(t, dir))
@@ -231,7 +231,7 @@ func TestYAMLEdit_ReadOnlyAndPermission(t *testing.T) {
 
 func TestYAMLEdit_TheSentScheduleIsTheEditedOne(t *testing.T) {
 	m, platform, dir := editing(t, existingDoc)
-	typ(m, "e")
+	typ(m, "E")
 	saveAs(t, m, dir, func(text string) string { return strings.Replace(text, "days: 30", "days: 14", 1) })
 	typ(m, "y")
 
@@ -244,7 +244,7 @@ func TestYAMLEdit_TheSentScheduleIsTheEditedOne(t *testing.T) {
 
 func TestYAMLEdit_ADateTypedWithoutQuotesStaysText(t *testing.T) {
 	m, platform, dir := editing(t, existingDoc)
-	typ(m, "e")
+	typ(m, "E")
 	saveAs(t, m, dir, func(text string) string { return strings.Replace(text, "name: nightly", "name: 2026-12-27", 1) })
 
 	typ(m, "y")
@@ -254,7 +254,7 @@ func TestYAMLEdit_ADateTypedWithoutQuotesStaysText(t *testing.T) {
 
 func TestYAMLEdit_EveryLineOfALongDiffIsShownWhileTheQuestionIsAsked(t *testing.T) {
 	m, _, dir := editing(t, existingDoc)
-	typ(m, "e")
+	typ(m, "E")
 	saveAs(t, m, dir, func(text string) string {
 		for i := range 60 {
 			text += fmt.Sprintf("note_%02d: x\n", i)
@@ -282,7 +282,7 @@ func TestYAMLEdit_AnAliasIsRefusedAndSendsNothing(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			m, platform, dir := editing(t, existingDoc)
-			typ(m, "e")
+			typ(m, "E")
 
 			saveAs(t, m, dir, func(string) string { return doc })
 

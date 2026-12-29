@@ -15,7 +15,7 @@ import (
 	"github.com/trustattic/trustattic-cli/internal/cli"
 )
 
-// YAMLEdit is how a screen edits the row under the cursor as a YAML document in $EDITOR: e opens it, the difference is shown and asked about, and what was read is read again before it is sent.
+// YAMLEdit is how a screen edits the row under the cursor as a YAML document in $EDITOR: E opens it, the difference is shown and asked about, and what was read is read again before it is sent.
 type YAMLEdit struct {
 	// Noun is what the row is, as the question says it.
 	Noun   string
@@ -48,10 +48,10 @@ type editReadMsg struct {
 // editorDoneMsg is the end of the editor.
 type editorDoneMsg struct{ err error }
 
-// onEditKey handles e on a screen that edits as YAML; ok is false when the key is not for it.
+// onEditKey handles E on a screen that edits as YAML; ok is false when the key is not for it.
 func (m *Model) onEditKey(key string) (cmd tea.Cmd, ok bool) {
 	edit, s := m.screen.view.Edit, &m.screen
-	if edit == nil || key != "e" {
+	if edit == nil || key != "E" {
 		return nil, false
 	}
 	rows := m.visible()
@@ -146,7 +146,7 @@ func (m *Model) onEditorDone(msg editorDoneMsg) {
 		row:       e.row,
 		closeText: true,
 		act: RowAction{
-			Key: "e", Label: "save", Noun: e.edit.Noun, Action: e.edit.Action, Changes: true,
+			Key: "E", Label: "save", Noun: e.edit.Noun, Action: e.edit.Action, Changes: true,
 			Run: func(ctx context.Context, project string, r Row, _ []string) (string, error) {
 				return "", e.edit.Send(ctx, project, r, e.original, edited)
 			},

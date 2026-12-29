@@ -3,7 +3,6 @@ package tui
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strconv"
@@ -42,16 +41,16 @@ type namesMsg struct {
 }
 
 // listFetch is the request for the kept list of the kind.
-func (m *Model) listFetch(kind string) action.Fetch {
+func listFetch(api client.ClientWithResponsesInterface, project, kind string) action.Fetch {
 	switch kind {
 	case "connections":
-		return action.ConnectionFetch(m.api, m.project, client.ConnectionGetParams{})
+		return action.ConnectionFetch(api, project, client.ConnectionGetParams{})
 	case "schedules":
-		return action.ScheduleFetch(m.api, m.project, client.ScheduleGetParams{})
+		return action.ScheduleFetch(api, project, client.ScheduleGetParams{})
 	case "resources":
-		return action.ResourceFetch(m.api, m.project, client.ResourceGetParams{})
+		return action.ResourceFetch(api, project, client.ResourceGetParams{})
 	}
-	return action.MemberFetch(m.api, m.project)
+	return action.MemberFetch(api, project)
 }
 
 // listID is the id of an item of the kept list.
@@ -126,22 +125,12 @@ func (m *Model) hasUnknown(kind string) bool {
 
 // readList reads the kept list of the kind.
 func (m *Model) readList(kind string) tea.Cmd {
-	fetch, project, started := m.listFetch(kind), m.project, time.Now()
+	fetch, project, started := listFetch(m.api, m.project, kind), m.project, time.Now()
 	return func() tea.Msg {
 		msg := namesMsg{project: project, kind: kind, started: started}
-		body, err := action.ListAll(context.Background(), fetch)
-		if err != nil {
-			msg.err = fmt.Errorf("read %s: %w", kind, err)
-			return msg
+		if msg.rows, msg.err = readRows(context.Background(), fetch); msg.err != nil {
+			msg.err = fmt.Errorf("read %s: %w", kind, msg.err)
 		}
-		var list struct {
-			Data []Row `json:"data"`
-		}
-		if err := json.Unmarshal(body, &list); err != nil {
-			msg.err = fmt.Errorf("read %s: parse: %w", kind, err)
-			return msg
-		}
-		msg.rows = list.Data
 		return msg
 	}
 }

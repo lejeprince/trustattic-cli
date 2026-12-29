@@ -30,8 +30,8 @@ func protected(f *fake) {
 	f.routes["/project/p/backup?status=FAILED"] = list()
 }
 
-// overviewRow is the line of the table that starts with the area.
-func overviewRow(m *Model, area string) string {
+// homeRow is the line of the table that starts with the section.
+func homeRow(m *Model, area string) string {
 	for _, line := range strings.Split(frame(m), "\n") {
 		if strings.HasPrefix(strings.TrimLeft(line, "│ >*"), area+" ") {
 			return line
@@ -40,34 +40,36 @@ func overviewRow(m *Model, area string) string {
 	return ""
 }
 
-func TestOverview_AProjectOpensOnIt(t *testing.T) {
+func TestHome_AProjectOpensOnIt(t *testing.T) {
 	m, _ := startAppWith(t, "shop", protected)
 
-	require.Contains(t, title(m), "Overview")
-	for _, area := range []string{"protection", "connections", "schedules", "failures", "notifications"} {
-		require.NotEmpty(t, overviewRow(m, area), area)
+	require.Contains(t, title(m), "Home")
+	for _, section := range []string{"Connections", "Resources", "Schedules", "Backups", "Restores", "Notifications", "Activity", "Members"} {
+		require.NotEmpty(t, homeRow(m, section), section)
 	}
-	require.Contains(t, overviewRow(m, "protection"), "PROTECTED")
+	require.Contains(t, homeRow(m, "Resources"), "1 resource")
+	require.Contains(t, homeRow(m, "Restores"), "1 restore")
+	require.Contains(t, frame(m), "Protected: ")
 }
 
-func TestOverview_ColonOverviewGoesThere(t *testing.T) {
+func TestHome_ColonOverviewGoesThere(t *testing.T) {
 	m, _ := startAppWith(t, "shop", protected)
 	goTo(m, "schedules")
 	require.Contains(t, title(m), "Schedules")
 
 	goTo(m, "overview")
 
-	require.Contains(t, title(m), "Overview")
+	require.Contains(t, title(m), "Home")
 }
 
-func TestOverview_ConnectionsNoneOneTwo(t *testing.T) {
+func TestHome_ConnectionsNoneOneTwo(t *testing.T) {
 	for name, c := range map[string]struct {
 		connections []string
 		state, said string
 	}{
-		"none": {nil, "ATTENTION", "no connection"},
+		"none": {nil, "Look here", "no connection"},
 		"one":  {[]string{connectionWith(connID, "STATUS_OK")}, "OK", "1 connection: 1 OK, 0 failed"},
-		"two":  {[]string{connectionWith(connID, "STATUS_OK"), connectionWith(goneID, "STATUS_FAILED")}, "ATTENTION", "2 connections: 1 OK, 1 failed"},
+		"two":  {[]string{connectionWith(connID, "STATUS_OK"), connectionWith(goneID, "STATUS_FAILED")}, "Look here", "2 connections: 1 OK, 1 failed"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			m, _ := startAppWith(t, "shop", func(f *fake) {
@@ -75,36 +77,36 @@ func TestOverview_ConnectionsNoneOneTwo(t *testing.T) {
 				f.routes["/project/p/connection"] = list(c.connections...)
 			})
 
-			row := overviewRow(m, "connections")
+			row := homeRow(m, "Connections")
 			require.Contains(t, row, c.state)
 			require.Contains(t, row, c.said)
 		})
 	}
 }
 
-func TestOverview_AtRiskSaysWhy(t *testing.T) {
+func TestHome_AtRiskSaysWhy(t *testing.T) {
 	m, _ := startAppWith(t, "shop", func(f *fake) {
 		protected(f)
 		f.routes["/project/p/schedule"] = list(scheduleWith(schedID, "nightly", "DISABLED", connID))
 	})
 
-	require.Contains(t, overviewRow(m, "schedules"), "ATTENTION")
-	require.Contains(t, overviewRow(m, "schedules"), "0 enabled")
-	require.Contains(t, overviewRow(m, "protection"), "AT RISK")
-	require.Contains(t, overviewRow(m, "protection"), "1 schedule: 0 enabled, 1 paused")
+	require.Contains(t, homeRow(m, "Schedules"), "Look here")
+	require.Contains(t, homeRow(m, "Schedules"), "0 enabled")
+	require.Contains(t, frame(m), "At risk: ")
+	require.Contains(t, frame(m), "At risk: 1 schedule: 0 enabled, 1 paused")
 }
 
-func TestOverview_ASchedulePointingAtADeletedConnectionPutsTheProjectAtRisk(t *testing.T) {
+func TestHome_ASchedulePointingAtADeletedConnectionPutsTheProjectAtRisk(t *testing.T) {
 	m, _ := startAppWith(t, "shop", func(f *fake) {
 		protected(f)
 		f.routes["/project/p/schedule"] = list(scheduleWith(schedID, "nightly", "ENABLED", connID, goneID))
 	})
 
-	require.Contains(t, overviewRow(m, "schedules"), "1 with a deleted connection")
-	require.Contains(t, overviewRow(m, "protection"), "AT RISK")
+	require.Contains(t, homeRow(m, "Schedules"), "1 with a deleted connection")
+	require.Contains(t, frame(m), "At risk: ")
 }
 
-func TestOverview_FailuresCountTheLastDayNoneOneTwo(t *testing.T) {
+func TestHome_FailuresCountTheLastDayNoneOneTwo(t *testing.T) {
 	old := failedBackup("00000000-0000-0000-0000-00000000000a", 3*24*time.Hour)
 	one := failedBackup("00000000-0000-0000-0000-00000000000b", time.Hour)
 	two := failedBackup("00000000-0000-0000-0000-00000000000c", 2*time.Hour)
@@ -115,8 +117,8 @@ func TestOverview_FailuresCountTheLastDayNoneOneTwo(t *testing.T) {
 	}{
 		"none":            {nil, "OK", "none in the last 24 hours"},
 		"only an old one": {[]string{old}, "OK", "none in the last 24 hours"},
-		"one":             {[]string{one, old}, "ATTENTION", "1 failed backup in the last 24 hours"},
-		"two":             {[]string{one, two, old}, "ATTENTION", "2 failed backups in the last 24 hours"},
+		"one":             {[]string{one, old}, "Look here", "1 failed backup in the last 24 hours"},
+		"two":             {[]string{one, two, old}, "Look here", "2 failed backups in the last 24 hours"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			m, platform := startAppWith(t, "shop", func(f *fake) {
@@ -124,53 +126,77 @@ func TestOverview_FailuresCountTheLastDayNoneOneTwo(t *testing.T) {
 				f.routes["/project/p/backup?status=FAILED"] = list(c.backups...)
 			})
 
-			row := overviewRow(m, "failures")
+			row := homeRow(m, "Backups")
 			require.Contains(t, row, c.state)
 			require.Contains(t, row, c.said)
 			require.True(t, platform.has("/project/shop/backup", "status", "FAILED"))
-			if c.state == "ATTENTION" {
-				require.Contains(t, overviewRow(m, "protection"), "AT RISK")
+			if c.state == "Look here" {
+				require.Contains(t, frame(m), "At risk: ")
 			}
 		})
 	}
 }
 
-func TestOverview_OpenNotificationsAreShownAndDoNotDecideProtection(t *testing.T) {
+func TestHome_OpenNotificationsAreShownAndDoNotDecideProtection(t *testing.T) {
 	m, _ := startAppWith(t, "shop", func(f *fake) {
 		protected(f)
 		f.routes["/project/p/notification"] = list(notification("resource"))
 	})
 
-	require.Contains(t, overviewRow(m, "notifications"), "1 open notification")
-	require.Contains(t, overviewRow(m, "protection"), "PROTECTED")
+	require.Contains(t, homeRow(m, "Notifications"), "1 open notification")
+	require.Contains(t, frame(m), "Protected: ")
 }
 
-func TestOverview_EnterOpensWhatTheRowSums(t *testing.T) {
+func TestHome_EnterOpensTheSection(t *testing.T) {
 	m, platform := startAppWith(t, "shop", protected)
 
 	typ(m, "jjj")
 	press(m, tea.KeyEnter)
-	require.Contains(t, title(m), "Backups")
-	require.Contains(t, title(m), "status=FAILED")
-	require.True(t, platform.has("/project/shop/backup", "status", "FAILED"))
+	require.Contains(t, title(m), "Backups(shop)")
+	require.True(t, platform.has("/project/shop/backup", "status", "FAILED"), "the failures of the last day were counted")
 
 	press(m, tea.KeyEscape)
-	require.Contains(t, title(m), "Overview")
-	typ(m, "kk")
-	press(m, tea.KeyEnter)
-	require.Contains(t, title(m), "Connections")
+	require.Contains(t, title(m), "Home")
 }
 
-func TestOverview_TheProjectsScreenOpensAProjectOnIt(t *testing.T) {
+func TestHome_NAddsWhatTheRowIsAbout(t *testing.T) {
+	for section, want := range map[string]string{"connections": "New connection", "resources": "New schedule", "schedules": "New schedule", "backups": "New schedule", "members": "Invite member"} {
+		t.Run(section, func(t *testing.T) {
+			m, _ := startApp(t, "shop")
+			for text(m.visible()[m.screen.cursor]["area"]) != section {
+				typ(m, "j")
+			}
+			typ(m, "n")
+			require.Contains(t, title(m), want)
+			press(m, tea.KeyEscape)
+			press(m, tea.KeyEscape)
+			require.Contains(t, title(m), "Home")
+		})
+	}
+	m, _ := startApp(t, "shop")
+	typ(m, "jjjj")
+	typ(m, "n")
+	require.Contains(t, footer(m), "nothing can be added here")
+}
+
+func TestHome_AnEmptyProjectSaysWhereToStart(t *testing.T) {
+	m, _ := startAppWith(t, "shop", func(f *fake) {
+		protected(f)
+		f.routes["/project/p/connection"] = list()
+	})
+	require.Contains(t, frame(m), "Start with a connection: press n on Connections")
+}
+
+func TestHome_TheProjectsScreenOpensAProjectOnIt(t *testing.T) {
 	m, _ := startApp(t, "")
 	typ(m, "j")
 	press(m, tea.KeyEnter)
 
-	require.Contains(t, title(m), "Overview")
+	require.Contains(t, title(m), "Home")
 	require.Contains(t, header(m), "Project: acme")
 }
 
-func TestOverview_AFailedReadShowsFailedAndNeverProtected(t *testing.T) {
+func TestHome_AFailedReadShowsFailedAndNeverProtected(t *testing.T) {
 	for _, read := range []string{"connection", "schedule", "backup", "notification"} {
 		t.Run(read, func(t *testing.T) {
 			m, _ := startAppWith(t, "shop", func(f *fake) {
@@ -179,7 +205,7 @@ func TestOverview_AFailedReadShowsFailedAndNeverProtected(t *testing.T) {
 			})
 
 			require.Contains(t, frame(m), "Failed")
-			require.NotContains(t, frame(m), "PROTECTED")
+			require.NotContains(t, frame(m), "Protected")
 		})
 	}
 }

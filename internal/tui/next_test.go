@@ -201,57 +201,28 @@ func withNewConnection(f *fake) {
 	)
 }
 
-func TestForm_SavedConnectionOffersItsPage(t *testing.T) {
+func TestForm_ASavedConnectionOpensItsPage(t *testing.T) {
 	m, _ := connectionsApp(t, withNewConnection)
-	typ(m, "n")
-	answer(m, "prod")
-	answer(m, "aws")
-	answer(m, "keys")
+	newConnection(t, m, "aws", "prod")
+	choose(t, m, accessKeys)
 	answer(m, "AKIA")
-	typ(m, secret)
-	enter(m)
+	answer(m, secret)
 
-	require.Contains(t, footer(m), "Done: created connection. Its access is being verified.")
-	require.Contains(t, footer(m), "<v> View connection")
-
-	typ(m, "v")
+	require.Contains(t, footer(m), "Done: created connection. Its access is being verified")
 	require.Contains(t, title(m), "Details(Connections/prod)")
-	require.Contains(t, frame(m), "Its access is being verified")
 	press(m, tea.KeyEscape)
 	require.Contains(t, title(m), "Connections(shop)")
 }
 
-func TestForm_SavedConnectionOfferFitsANarrowScreen(t *testing.T) {
+func TestForm_AKeylessConnectionIsCheckedSoThePageHasNoVerifyingNote(t *testing.T) {
 	m, _ := connectionsApp(t, withNewConnection)
-	send(m, tea.WindowSizeMsg{Width: 60, Height: 24})
-	typ(m, "n")
-	answer(m, "prod")
-	answer(m, "aws")
-	answer(m, "keys")
-	answer(m, "AKIA")
-	typ(m, secret)
-	enter(m)
-
-	require.Contains(t, lastLine(m), "<v> View connection")
-	require.Contains(t, lastLine(m), "…", "the message is cut, not the key")
-	requireFits(t, m, 60, 24)
-}
-
-func TestForm_KeylessConnectionShowsItsReportThenOffersItsPage(t *testing.T) {
-	m, _ := connectionsApp(t, withNewConnection)
-	typ(m, "n")
-	answer(m, "prod")
-	answer(m, "aws")
-	answer(m, "keyless")
+	newConnection(t, m, "aws", "prod")
+	choose(t, m, keyless)
 	answer(m, roleARN)
 
-	require.Contains(t, frame(m), "eu-west-1 reachable")
-	require.NotContains(t, lastLine(m), "<v>", "v is typed or scrolled while the report is on show")
-
-	press(m, tea.KeyEscape)
 	require.Contains(t, footer(m), "Done: created connection")
 	require.NotContains(t, footer(m), "being verified", "the form checked it already")
-	require.Contains(t, footer(m), "<v> View connection")
+	require.Contains(t, title(m), "Details(Connections/prod)")
 }
 
 func TestForm_ChangedConnectionOffersItsPageWithoutTheVerifyingNote(t *testing.T) {
@@ -260,7 +231,6 @@ func TestForm_ChangedConnectionOffersItsPageWithoutTheVerifyingNote(t *testing.T
 		f.routes["PUT /project/p/connection/"+connID] = fmt.Sprintf(`{"id":%q,"name":"renamed","provider_kind":"aws","status":"STATUS_OK"}`, connID)
 	})
 	typ(m, "e")
-	backspaces(m, len("prod-aws"))
 	answer(m, "renamed")
 	enter(m)
 

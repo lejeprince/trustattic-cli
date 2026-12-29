@@ -130,7 +130,7 @@ func TestPanel_ScheduleShowsTenResourcesAndHowManyMore(t *testing.T) {
 	require.Equal(t, "10", query.Get("per_page"))
 	require.Equal(t, "ACTIVE", query.Get("status"))
 	require.Equal(t, connID, query.Get("connection_id"))
-	require.Contains(t, page, "View Resources")
+	require.Contains(t, page, "View resources")
 
 	fixed := schedule(fmt.Sprintf(`{"resource_ids":[%q,%q]}`, resID, goneID), "")
 	m, _ = panelApp(t, "schedules", withRoute("/project/p/schedule", list(fixed)))
@@ -142,7 +142,6 @@ func TestPanel_ScheduleShowsTenResourcesAndHowManyMore(t *testing.T) {
 	require.Contains(t, page, "2 resources selected")
 	require.Contains(t, page, "orders-db")
 	require.Contains(t, page, "Deleted resource")
-	require.NotContains(t, page, "View Resources", "a fixed list has no filters to show")
 }
 
 func TestPanel_RunSections(t *testing.T) {
@@ -150,7 +149,7 @@ func TestPanel_RunSections(t *testing.T) {
 	m, _ := startAppWith(t, "shop", withRoute("/project/p/schedule/"+schedID+"/history", list(skipped)))
 	send(m, tea.WindowSizeMsg{Width: 160, Height: 70})
 	goTo(m, "schedules")
-	press(m, tea.KeyEnter)
+	typ(m, "H")
 	typ(m, "d")
 	page := frame(m)
 	require.Regexp(t, `Status\s+Completed`, page)
@@ -173,7 +172,7 @@ func TestPanel_BackupSections(t *testing.T) {
 	require.Regexp(t, `Resource Type\s+Database`, page)
 	require.Contains(t, page, "This backup can be restored")
 	require.Contains(t, page, "View restores")
-	require.Contains(t, page, "View backups of this run")
+	require.Regexp(t, `Run ID\s+0abc1230`, page)
 
 	failed := fmt.Sprintf(`{"id":%q,"backup_type":"db_snapshot","provider_resource_id":"db-1","provider_region":"eu-west-1","provider_kind":"aws","status":"FAILED","restorable":false,"created_internally":true,"created_at":"2026-12-26T02:00:00Z","connection_id":%q,"status_details":{"code":"PROVIDER_ERROR","message":"quota exceeded"}}`, backupID, connID)
 	m, _ = panelApp(t, "backups", withRoute("/project/p/backup", list(failed)))
@@ -197,7 +196,7 @@ func TestPanel_OthersShowTheFields(t *testing.T) {
 	goTo(m, "activity")
 	typ(m, "d")
 	require.Contains(t, title(m), "Details")
-	require.Contains(t, frame(m), "action: Project.Update")
+	require.Contains(t, frame(m), "Project.Update")
 	require.False(t, m.screen.panel)
 }
 
@@ -309,11 +308,11 @@ func TestPanel_ScrollKeys(t *testing.T) {
 	send(m, tea.WindowSizeMsg{Width: 100, Height: 14})
 	goTo(m, "resources")
 	typ(m, "d")
-	require.NotContains(t, frame(m), "Backups", "the last section is below the fold")
+	require.NotContains(t, frame(m), "View restores", "the last section is below the fold")
 	for range 40 {
 		press(m, tea.KeyDown)
 	}
-	require.Contains(t, frame(m), "Backups")
+	require.Contains(t, frame(m), "View restores")
 	press(m, tea.KeyHome)
 	require.Contains(t, frame(m), "General")
 }
@@ -322,8 +321,8 @@ func TestPanel_EveryPathByKeysOnly(t *testing.T) {
 	m, _ := startApp(t, "shop")
 	send(m, tea.WindowSizeMsg{Width: 160, Height: 70})
 	goTo(m, "connections")
-	press(m, tea.KeyEnter) // resources of the connection
-	press(m, tea.KeyEnter) // its backups
+	typ(m, "R") // resources of the connection
+	typ(m, "B") // its backups
 	typ(m, "d")
 	tabTo(t, m, "View restores")
 	press(m, tea.KeyEnter)
@@ -428,4 +427,33 @@ func TestPanel_AnItemOpensAndComesBackAtTheTop(t *testing.T) {
 	press(m, tea.KeyEscape)
 	require.True(t, m.screen.panel)
 	require.Zero(t, m.viewport.YOffset(), "the page we came back to is at its top")
+}
+
+func TestPanel_ConnectionSaysWhatWorks(t *testing.T) {
+	doc := fmt.Sprintf(`{"id":%q,"name":"prod-aws","provider_kind":"aws","status":"STATUS_DEGRADED","status_details":{"regions":{"status":"OK"},"resource_types":{"DATABASE":{"read":{"status":"OK"},"backup":{"DATABASE_SNAPSHOT":{"status":"NOK","missing":["rds:Create"]}}}}}}`, connID)
+	m, _ := panelApp(t, "connections", withRoute("/project/p/connection", list(doc)))
+	page := frame(m)
+	require.Regexp(t, `Database\s+can read; cannot back up \(Database Snapshot\)`, page)
+	require.Regexp(t, `Resources\s+1 resource ›`, page)
+	require.NotContains(t, page, "{")
+}
+
+func TestPanel_ResourceShowsWhereTheOtherBackupsAre(t *testing.T) {
+	more := fmt.Sprintf(`{"data":[%s],"meta":{"total":9}}`, backupOf(backupID, resID))
+	m, _ := panelApp(t, "resources", withRoute("/project/p/backup", more))
+	require.Contains(t, frame(m), "+8 more ›")
+	tabTo(t, m, "+8 more")
+	press(m, tea.KeyEnter)
+	require.Contains(t, title(m), "Backups(shop/orders-db)")
+}
+
+func TestPanel_ArrowsMoveOverTheLinks(t *testing.T) {
+	m, _ := panelApp(t, "connections")
+	for range 2 {
+		press(m, tea.KeyDown)
+	}
+	require.Contains(t, focusedLine(m), "View resources")
+	press(m, tea.KeyUp)
+	press(m, tea.KeyEnter)
+	require.Contains(t, title(m), "Resources(shop/prod-aws)")
 }

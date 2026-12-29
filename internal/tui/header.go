@@ -8,6 +8,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/trustattic/trustattic-cli/internal/action"
 	"github.com/trustattic/trustattic-cli/internal/cli"
 )
 
@@ -24,7 +25,10 @@ type menuKey struct{ key, label string }
 // menu is the keys that work on the row and the screen on show; an action the person may not use or that does not fit the row is left out.
 func (m *Model) menu() []menuKey {
 	s := &m.screen
-	if m.pending != nil || m.form != nil {
+	if m.form != nil {
+		return m.form.keys()
+	}
+	if m.pending != nil {
 		return []menuKey{{"esc", "Cancel"}}
 	}
 	if m.mode == modeText {
@@ -36,11 +40,19 @@ func (m *Model) menu() []menuKey {
 	}
 
 	rows := m.visible()
-	keys := []menuKey{{"enter", cmp.Or(s.view.OpenLabel, "Details")}}
+	keys := []menuKey{{"enter", cmp.Or(s.view.OpenLabel, "Details")}, {"esc", "Back"}}
 	if s.panel {
-		keys = []menuKey{{"esc", "Back"}, {"tab", "Next"}}
+		keys = []menuKey{{"esc", "Back"}, {"up/down", "Links"}}
 		if s.focus > 0 {
 			keys = append(keys, menuKey{"enter", "Follow"})
+		}
+	}
+	if s.view.Name == "home" || (s.view.Form != nil && m.canAdd()) {
+		keys = append(keys, menuKey{"n", map[bool]string{true: "New schedule", false: "New"}[s.view.Name == "resources"]})
+	}
+	if s.cursor < len(rows) {
+		for _, link := range s.view.Links {
+			keys = append(keys, menuKey{link.Key, link.Label})
 		}
 	}
 	for _, ra := range s.view.Actions {
@@ -51,13 +63,12 @@ func (m *Model) menu() []menuKey {
 	if m.connectionOf() != "" {
 		keys = append(keys, menuKey{"o", "Connection"})
 	}
-	if s.view.Form != nil && m.canAdd() {
-		keys = append(keys, menuKey{"n", "New"})
-	}
 	if !cli.ReadOnly() && s.cursor < len(rows) {
-		form, edit := s.view.Form, s.view.Edit
-		if (form != nil && form.Update.ID != "" && m.permitted(form.Update)) || (edit != nil && m.permitted(edit.Action)) {
+		if form := s.view.Form; form != nil && form.Update.ID != "" && m.permitted(form.Update) {
 			keys = append(keys, menuKey{"e", "Edit"})
+		}
+		if edit := s.view.Edit; edit != nil && m.permitted(edit.Action) {
+			keys = append(keys, menuKey{"E", "Edit YAML"})
 		}
 	}
 	if s.view.Use && s.cursor < len(rows) {
@@ -66,13 +77,16 @@ func (m *Model) menu() []menuKey {
 	if s.panel {
 		return append(keys, menuKey{"y", "YAML"}, menuKey{"?", "Help"})
 	}
+	if len(s.view.Picks) > 0 {
+		keys = append(keys, menuKey{"f", "Filter"})
+	}
 	if slices.ContainsFunc(s.view.Actions, func(ra RowAction) bool { return !ra.Create }) {
 		keys = append(keys, menuKey{"space", "Select"})
 	}
 	if s.view.OpenLabel != "" {
 		keys = append(keys, menuKey{"d", "Details"})
 	}
-	return append(keys, menuKey{"y", "YAML"}, menuKey{"/", "Filter"}, menuKey{":", "Go to"}, menuKey{"s", "Sort"}, menuKey{"?", "Help"})
+	return append(keys, menuKey{"y", "YAML"}, menuKey{"/", "Search"}, menuKey{":", "Go to"}, menuKey{"s", "Sort"}, menuKey{"?", "Help"})
 }
 
 // headerLines is the header, n lines: the info on the left, the project numbers in the middle and the keys on the right.
@@ -93,7 +107,7 @@ func (m *Model) headerLines(n int) []string {
 	info := []string{
 		project,
 		"Account: " + clean(m.account),
-		"Access:  " + cmp.Or(clean(m.permissions), "-"),
+		"Access:  " + accessWord(m.permissions, m.granted),
 		"API:     " + api,
 		"Version: " + clean(cmp.Or(m.version, "dev")),
 	}
@@ -145,4 +159,15 @@ func (m *Model) headerLines(n int) []string {
 		}
 	}
 	return lines
+}
+
+// accessWord is what the person may do in the project, short enough for the header.
+func accessWord(permissions string, granted []string) string {
+	switch {
+	case slices.Contains(granted, action.ProjectManage) && slices.Contains(granted, action.ConnectionManage) && slices.Contains(granted, action.ScheduleManage):
+		return "full"
+	case len(granted) == 1 && granted[0] == action.ProjectView:
+		return "read only"
+	}
+	return cmp.Or(clean(permissions), "-")
 }

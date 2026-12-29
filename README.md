@@ -82,6 +82,28 @@ A filter is the API's own and can be repeated (`--status AVAILABLE --status FAIL
 A list returns every page, and `get <id>` of a connection, resource, schedule, backup or restore reads the whole list to find the item. Schedule history and tokens are not paged by the API
 and are shown whole.
 
+## The app
+
+`trustattic` without a command opens the app on the Home of your project: one row for each section, with its state and what is in it, and one line that says whether the project is protected. It looks like k9s: a header with the keys that work now, a bar with the sections, a framed table, and breadcrumbs.
+
+| Key | Does |
+|---|---|
+| `Enter` | opens the details of the row; on Home it opens the section |
+| `Esc`, `q` | goes back to the screen before; `:q` and `ctrl+c` quit |
+| `Tab`, `Shift-Tab`, left and right | the next or the previous section |
+| `:` | goes to a screen: `:resources`, or `:backups shop-dev` for another project; `Tab` completes |
+| `1` to `9` | switches to the numbered project |
+| `R`, `B`, `T`, `H`, `P` | the resources, backups, restores, run history or copies of the row |
+| `f` | filters by type, connection, region, tag or status, picked from lists |
+| `/` | searches the loaded rows; `/connection=prod-aws` filters by a name |
+| `n`, `e` | a new item, or an edit of the row; on resources `n` makes a schedule of the selected ones |
+| `E` | edits a schedule as YAML in `$EDITOR` |
+| `?` | every other key |
+
+A schedule is made in a form: the resources by filters (Smart Select), by picking them, or all of the project; hourly, daily, weekly, monthly or a cron expression, with the next runs in UTC; and how long backups are kept. The form counts the resources the filters match while you pick.
+
+A details page shows the item in words, with its links marked `›`: up and down move over them and `Enter` opens one. The page of a resource lists its latest backups. After an action the message line offers `v` to open what comes next, such as the history of a schedule you ran.
+
 ## Schedules
 
 ```bash
@@ -92,7 +114,7 @@ trustattic schedule update <id> --region europe-west --retention-days 60
 trustattic schedule update <id> --file patch.yaml
 ```
 
-Resources are chosen with `--connection`, `--region`, `--provider-region`, `--resource-type`, `--tag` and `--resource-id`, each repeatable. A schedule that chooses nothing is refused: `--all-resources` says that it is meant to back up the whole project, and asks first. The frequency is `--preset hourly|daily|weekly|monthly` or `--cron`, in UTC, and the question shows the next three runs. `--file` (a path, or `-`) takes JSON or YAML in place of the flags; on `update` it is a merge patch, so what it leaves out stays and `null` removes a field. An update sends back every field the CLI does not know, and a paused schedule is not edited: `trustattic schedule resume <id>` first. In the app, `n` makes a schedule, and `e` opens the one under the cursor as YAML in `$EDITOR`: it shows the difference, asks, reads the schedule again, and sends nothing when it changed in the meantime.
+Resources are chosen with `--connection`, `--region`, `--provider-region`, `--resource-type`, `--tag` and `--resource-id`, each repeatable. A schedule that chooses nothing is refused: `--all-resources` says that it is meant to back up the whole project, and asks first. The frequency is `--preset hourly|daily|weekly|monthly` or `--cron`, in UTC, and the question shows the next three runs. `--file` (a path, or `-`) takes JSON or YAML in place of the flags; on `update` it is a merge patch, so what it leaves out stays and `null` removes a field. An update sends back every field the CLI does not know, and a paused schedule is not edited: `trustattic schedule resume <id>` first. In the app, `n` makes a schedule, `e` edits it in the same form, and `E` opens it as YAML in `$EDITOR`: that shows the difference, asks, reads the schedule again, and sends nothing when it changed in the meantime.
 
 `-o table|json|yaml` picks the output: a table on a terminal, JSON when piped.
 In a table, control characters from the API are removed; JSON and YAML keep the
@@ -126,14 +148,13 @@ Projects, members, accounts and tokens:
 | `token create --expire-at <2027-01-31 or RFC 3339> [--name] [--account-id]` | the key is in the answer and never again |
 
 `permission list` shows the names a permission can have. Leaving a project needs `project/manage`, as the API says.
-In the app, `n` makes a new item, `e` edits the row, `i` invites and `l` leaves on the members screen, and `ctrl+d` removes a member or revokes a token; a new token's key is shown once, and `c` copies it.
+In the app, `n` makes a new item (on the members screen it invites), `e` edits the row, `l` leaves the project on the members screen, and `ctrl+d` removes a member or revokes a token; permissions and projects are picked from lists. A new token's key is shown once, and `c` copies it.
 
 An action that asks needs `--yes`, or an answer at a terminal; without either it exits with `2`.
 `--readonly` (or `TRUSTATTIC_READONLY=1`; any value that is not clearly off, such as `0` or `false`, turns it on) stops every change before a request is sent. `connection check` still runs: it reads the credentials and changes nothing you configured.
 A write that times out says the result is unknown: look at the list before you try again.
 In the app, `c` on a backup asks for the bucket, warns about the cost and asks yes or no; `:copies` lists the copies of the backup named with `/backup_id=<id>`, and `:notifications` lists the project's problems, where Enter opens the screen of what a notification is about.
-`trustattic overview` and the app's first screen, `:overview`, say whether the project is protected: a connection works, a schedule is enabled and reaches its connections, and no backup failed in the last 24 hours. They also show the open notifications, which do not decide it.
-The app is laid out like k9s: a header with the project, account, access, API state and the keys that work on the row, the numbers of your projects, a framed table whose title says where you are (`Resources(shop/prod-aws)[212]`), and breadcrumbs. Rows are coloured by state (failed, degraded and missing red; queued, in progress and pending yellow; paused and disabled grey). `1` to `9` switch to the numbered project and stay on the same kind of screen; a project opened later takes the first free number, kept per account in the config file. `:backups shop-dev` opens a screen in another project, and Tab completes screens, projects and filters. Rows show names, not ids, and a connection, schedule or resource that is gone shows as deleted; `/connection=prod-aws` filters by a name, and `o` opens the connection of a row. `d` opens the row's details page, as the web UI shows it (Enter too where there is nothing below the row); Tab moves over its links, Enter follows one and Esc goes back. After you run a schedule, restore a backup or save a connection, the message line offers `v` to open what comes next: the schedule's runs, the backup's restores, the connection's page; checking a connection opens its page with the new result. An empty table says what to do, such as `No connections here yet. Press n to add one.`. `u` on `:projects` uses a project, `Ctrl-R` refreshes now, and `Ctrl-E` shows or hides the header; below 80 columns or 20 lines the header is one line.
+`trustattic overview` and the line at the top of the app's Home say whether the project is protected: a connection works, a schedule is enabled and reaches its connections, and no backup failed in the last 24 hours. They also show the open notifications, which do not decide it.
 In the app, `Space` selects rows and an action then works on all of them: it asks you to type their number, runs four at a time, does not stop at an error, and ends with a list of what worked and what failed. `Esc` clears the selection.
 A schedule that has run cannot be deleted; pause it. `--advanced` takes the API's own fields of a restore:
 `name`, `zone`, `volume_type`, `kms_key_id`, `size_gb`, `iops`, `throughput_mibps` (disk) or `network_ref` (database).
@@ -152,7 +173,8 @@ trustattic connection update <id> --name new-name
 A secret has no flag, so it never lands in your shell history or in the process list: it is read from the
 file named by `--secret-access-key-file`, `--client-secret-file` or `--json-key-file` (`-` is standard input), or typed hidden
 when you run the command at a terminal. In the app, `n` on the connections screen opens the form and `e` edits the
-connection under the cursor; the form shows the keyless values and link, waits for the role ARN and then shows the check report.
+connection under the cursor; the form offers the providers and the ways to sign in, and for keyless AWS shows a link that creates the role (click it, or `ctrl+o`; `ctrl+y` copies it).
+After saving, the page of the connection shows what the access allows and what is missing.
 A GCP key is sent as the key file itself, as the web UI does. `update` changes only what you give; a new credential needs all
 the values of the provider.
 

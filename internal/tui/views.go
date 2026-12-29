@@ -58,24 +58,32 @@ func resourceCell(key string) func(*Model, Row) string {
 	}
 }
 
+// typeCell is the type at the key in words.
+func typeCell(key string) func(*Model, Row) string {
+	return func(_ *Model, r Row) string { return typeLabel(text(r[key])) }
+}
+
+func providerCell(_ *Model, r Row) string { return providerLabel(r["provider_kind"]) }
+
 // Views is every screen of the app, in the order of the design.
 func Views(api client.ClientWithResponsesInterface) []View {
 	return []View{
-		ProjectsView(api), overviewView(api), connectionsView(api), resourcesView(api), schedulesView(api), runsView(api), backupsView(api),
+		ProjectsView(api), homeView(api), connectionsView(api), resourcesView(api), schedulesView(api), runsView(api), backupsView(api),
 		restoresView(api), copiesView(api), notificationsView(api), activityView(api), membersView(api), accountsView(api), tokensView(api),
 	}
 }
 
-// NewApp builds the app on the overview of the project, or on the projects when none is set.
+// NewApp builds the app on the home of the project, or on the projects when none is set.
 func NewApp(api client.ClientWithResponsesInterface, project, version string) *Model {
 	views := Views(api)
 	first := "projects"
 	if project != "" {
-		first = "overview"
+		first = "home"
 	}
 	i := slices.IndexFunc(views, func(v View) bool { return v.Name == first })
 	m := New(api, project, slices.Concat(views[i:], views[:i])...)
 	m.version = version
+	m.back = m.screensAbove(first, project)
 	return m
 }
 
@@ -132,14 +140,14 @@ func inProject(fetch func(ctx context.Context, q Query) (Page, error)) func(ctx 
 	}
 }
 
-// ProjectsView lists the projects the account can see. Enter opens one on its overview.
+// ProjectsView lists the projects the account can see. Enter opens one on its home.
 func ProjectsView(api client.ClientWithResponsesInterface) View {
 	return View{
 		Name:      "projects",
 		Short:     "proj",
 		Global:    true,
 		Use:       true,
-		OpenLabel: "Overview",
+		OpenLabel: "Open",
 		Title:     "Projects",
 		Action:    "project.list",
 		Columns: []Column{
@@ -149,16 +157,13 @@ func ProjectsView(api client.ClientWithResponsesInterface) View {
 		},
 		Actions: []RowAction{
 			{Key: "n", Label: "new", Noun: "project", Action: action.Get("project.create"), Changes: true, Create: true,
-				Form: []Field{{Prompt: "Name: ", Required: true}, {Prompt: "Logo URL (optional): "}},
+				Form: func(context.Context, string, Row) ([]Step, error) { return projectSteps(nil), nil },
 				Run: func(ctx context.Context, _ string, _ Row, fields []string) (string, error) {
 					_, err := action.CreateProject(ctx, api, client.ProjectInput{Name: &fields[0], LogoUrl: action.Optional(fields[1])})
 					return "", err
 				}},
 			{Key: "e", Label: "edit", Noun: "project", Action: action.Get("project.update"), Changes: true,
-				Form: []Field{
-					{Prompt: "Name: ", Required: true, Initial: func(r Row) string { return text(r["name"]) }},
-					{Prompt: "Logo URL (optional): ", Initial: func(r Row) string { return text(r["logo_url"]) }},
-				},
+				Form: func(_ context.Context, _ string, r Row) ([]Step, error) { return projectSteps(r), nil },
 				Run: func(ctx context.Context, _ string, r Row, fields []string) (string, error) {
 					_, err := action.UpdateProject(ctx, api, text(r["slug"]), client.ProjectInput{Name: &fields[0], LogoUrl: action.Optional(fields[1])})
 					return "", err
@@ -167,56 +172,19 @@ func ProjectsView(api client.ClientWithResponsesInterface) View {
 		Fetch: func(ctx context.Context, q Query) (Page, error) {
 			return listPage(ctx, q, action.ProjectFetch(api, withFilters(q.Filters)))
 		},
-		Open: func(r Row) Target { return Target{Screen: "overview", Project: text(r["slug"])} },
-	}
-}
-
-// overviewView sums up whether the open project is protected. Enter opens the screen of a row.
-func overviewView(api client.ClientWithResponsesInterface) View {
-	return View{
-		Name:      "overview",
-		OpenLabel: "Open",
-		Title:     "Overview",
-		Action:    "overview.show",
-		ID:        "area",
-		Columns: []Column{
-			{Title: "AREA", Key: "area", NoSort: true},
-			{Title: "STATE", Key: "state", Status: true, NoSort: true},
-			{Title: "SUMMARY", Key: "summary", NoSort: true, Wide: true},
-		},
-		Fetch: inProject(func(ctx context.Context, q Query) (Page, error) {
-			rows, err := action.Overview(ctx, api, q.Project, time.Now())
-			if err != nil {
-				return Page{}, err
-			}
-			page := Page{Total: len(rows)}
-			for _, r := range rows {
-				page.Rows = append(page.Rows, Row{"area": r.Area, "state": r.State, "summary": r.Summary})
-			}
-			return page, nil
-		}),
-		Open: func(r Row) Target {
-			switch text(r["area"]) {
-			case "connections", "schedules", "notifications":
-				return Target{Screen: text(r["area"])}
-			case "failures":
-				return Target{Screen: "backups", Scope: map[string]string{"status": "FAILED"}}
-			}
-			return Target{}
-		},
+		Open: func(r Row) Target { return Target{Screen: "home", Project: text(r["slug"])} },
 	}
 }
 
 func connectionsView(api client.ClientWithResponsesInterface) View {
 	return View{
-		Name:      "connections",
-		Short:     "conn",
-		OpenLabel: "Resources",
-		Title:     "Connections",
-		Action:    "connection.list",
+		Name:   "connections",
+		Short:  "conn",
+		Title:  "Connections",
+		Action: "connection.list",
 		Columns: []Column{
 			{Title: "NAME", Key: "name"},
-			{Title: "PROVIDER", Key: "provider_kind", NoSort: true},
+			{Title: "PROVIDER", Key: "provider_kind", NoSort: true, Cell: providerCell},
 			{Title: "STATUS", Key: "status", Status: true},
 			{Title: "RESOURCES", NoSort: true, Cell: func(m *Model, r Row) string { return m.resourceCount(text(r["id"])) }},
 			{Title: "ISSUES", NoSort: true, Wide: true, Cell: func(_ *Model, r Row) string { return connectionIssues(r) }},
@@ -250,59 +218,71 @@ func connectionsView(api client.ClientWithResponsesInterface) View {
 				}},
 		},
 		Filters: []string{"provider_kind", "status"},
+		Picks: []Pick{
+			{Key: "provider_kind", Title: "Provider", From: "providers"},
+			{Key: "status", Title: "Status", Statuses: []string{"STATUS_OK", "STATUS_DEGRADED", "STATUS_FAILED", "STATUS_PENDING"}},
+		},
 		Fetch: inProject(func(ctx context.Context, q Query) (Page, error) {
 			// The table prints FAILED for STATUS_FAILED, so the filter takes both.
 			if status := q.Filters["status"]; status != "" {
 				q.Filters = maps.Clone(q.Filters)
-				q.Filters["status"] = "STATUS_" + strings.TrimPrefix(status, "STATUS_")
+				all := strings.Split(status, ",")
+				for i, s := range all {
+					all[i] = "STATUS_" + strings.TrimPrefix(s, "STATUS_")
+				}
+				q.Filters["status"] = strings.Join(all, ",")
 			}
 			return listPage(ctx, q, action.ConnectionFetch(api, q.Project, client.ConnectionGetParams{}, withFilters(q.Filters)))
 		}),
-		Open: func(r Row) Target {
-			return Target{Screen: "resources", Scope: map[string]string{"connection_id": text(r["id"])}}
-		},
+		Links: []Link{linkTo("R", "Resources", "resources", "connection_id", "id"), linkTo("B", "Backups", "backups", "connection_id", "id")},
 	}
 }
 
 func resourcesView(api client.ClientWithResponsesInterface) View {
 	return View{
-		Name:      "resources",
-		Short:     "res",
-		OpenLabel: "Backups",
-		Title:     "Resources",
-		Action:    "resource.list",
+		Name:   "resources",
+		Short:  "res",
+		Title:  "Resources",
+		Action: "resource.list",
 		Columns: []Column{
 			{Title: "NAME", Key: "name"},
-			{Title: "TYPE", Key: "resource_type", NoSort: true},
+			{Title: "TYPE", Key: "resource_type", NoSort: true, Cell: typeCell("resource_type")},
 			{Title: "CONNECTION", Key: "connection_id", NoSort: true, Cell: joined("connections", "connection_id")},
 			{Title: "STATUS", Key: "status", Status: true},
 			{Title: "REGION", Key: "provider_region"},
-			{Title: "PROVIDER", Key: "provider_kind", Extra: true},
+			{Title: "LAST SEEN", Key: "last_seen_at", NoSort: true},
+			{Title: "PROVIDER", Key: "provider_kind", NoSort: true, Extra: true, Cell: providerCell},
 			{Title: "CREATED", Key: "created_at", Extra: true},
 		},
+		Form:       resourceSchedule(api),
 		Joins:      []Join{{Kind: "connections", Key: "connection_id"}, {Kind: "schedules"}},
 		ByName:     map[string]Join{"connection": {"connections", "connection_id"}, "schedule": {"schedules", "has_backup_by_schedule_id"}},
 		Connection: func(_ *Model, r Row) string { return text(r["connection_id"]) },
 		Filters:    []string{"provider_kind", "connection_id", "resource_type", "region", "provider_region", "tags", "has_backup_by_schedule_id", "status"},
+		Picks: []Pick{
+			{Key: "resource_type", Title: "Type", From: "resource_types"},
+			{Key: "connection_id", Title: "Connection", From: "connections"},
+			{Key: "provider_region", Title: "Region", From: "regions"},
+			{Key: "tags", Title: "Tag", From: "tags"},
+			{Key: "has_backup_by_schedule_id", Title: "Backed up by schedule", From: "schedules"},
+			{Key: "status", Title: "Status", Statuses: []string{"ACTIVE", "MISSING"}},
+		},
 		Fetch: inProject(func(ctx context.Context, q Query) (Page, error) {
 			return listPage(ctx, q, action.ResourceFetch(api, q.Project, client.ResourceGetParams{}, withFilters(q.Filters)))
 		}),
-		Open: func(r Row) Target {
-			return Target{Screen: "backups", Scope: map[string]string{"resource_id": text(r["id"])}}
-		},
+		Links: []Link{linkTo("B", "Backups", "backups", "resource_id", "id"), linkTo("T", "Restores", "restores", "original_resource_id", "id")},
 	}
 }
 
 func schedulesView(api client.ClientWithResponsesInterface) View {
 	return View{
-		Name:      "schedules",
-		Short:     "sched",
-		OpenLabel: "Runs",
-		Title:     "Schedules",
-		Action:    "schedule.list",
+		Name:   "schedules",
+		Short:  "sched",
+		Title:  "Schedules",
+		Action: "schedule.list",
 		Columns: []Column{
 			{Title: "NAME", Key: "name"},
-			{Title: "CRON", Key: "cron_expression"},
+			{Title: "FREQUENCY", Key: "cron_expression", Cell: func(_ *Model, r Row) string { return action.DescribeCron(text(r["cron_expression"])) }},
 			{Title: "STATUS", Key: "status", Status: true},
 			{Title: "NEXT RUN", Key: "next_run", Cell: func(_ *Model, r Row) string {
 				if r["status"] != "ENABLED" {
@@ -314,7 +294,7 @@ func schedulesView(api client.ClientWithResponsesInterface) View {
 			{Title: "ISSUES", NoSort: true, Wide: true, Cell: func(_ *Model, r Row) string { return scheduleIssues(r) }},
 		},
 		Actions: []RowAction{
-			{Key: "r", Label: "run", Noun: "schedule", Action: action.Get("schedule.run"), Changes: true, Then: "View history",
+			{Key: "r", Label: "run", Noun: "schedule", Action: action.Get("schedule.run"), Changes: true, Then: "H",
 				Run: func(ctx context.Context, project string, r Row, _ []string) (string, error) {
 					id, err := rowID(r)
 					if err != nil {
@@ -379,22 +359,24 @@ func schedulesView(api client.ClientWithResponsesInterface) View {
 			},
 		},
 		Filters: []string{"status"},
+		Picks:   []Pick{{Key: "status", Title: "Status", Statuses: []string{"ENABLED", "DISABLED"}}},
 		Fetch: inProject(func(ctx context.Context, q Query) (Page, error) {
 			return listPage(ctx, q, action.ScheduleFetch(api, q.Project, client.ScheduleGetParams{}, withFilters(q.Filters)))
 		}),
-		Open: func(r Row) Target {
-			return Target{Screen: "runs", Scope: map[string]string{"schedule_id": text(r["id"])}}
+		Links: []Link{
+			linkTo("H", "History", "runs", "schedule_id", "id"),
+			linkTo("B", "Backups", "backups", "schedule_id", "id"),
+			{"R", "Resources", func(r Row) Target { return Target{Screen: "resources", Scope: scheduleFilters(asMap(r["selector"]))} }},
 		},
 	}
 }
 
 func runsView(api client.ClientWithResponsesInterface) View {
 	return View{
-		Name:      "runs",
-		Parent:    "schedules",
-		OpenLabel: "Backups",
-		Title:     "Runs",
-		Action:    "schedule.history",
+		Name:   "runs",
+		Parent: "schedules",
+		Title:  "Runs",
+		Action: "schedule.history",
 		Columns: []Column{
 			{Title: "RUN AT", Key: "run_at"},
 			{Title: "STATUS", Key: "status", Status: true},
@@ -412,9 +394,7 @@ func runsView(api client.ClientWithResponsesInterface) View {
 			delete(filters, "schedule_id")
 			return listPage(ctx, q, action.HistoryFetch(api, q.Project, id, withFilters(filters)))
 		}),
-		Open: func(r Row) Target {
-			return Target{Screen: "backups", Scope: map[string]string{"run_id": text(r["run_id"])}}
-		},
+		Links: []Link{linkTo("B", "Backups", "backups", "run_id", "run_id")},
 	}
 }
 
@@ -422,14 +402,13 @@ func backupsView(api client.ClientWithResponsesInterface) View {
 	// runs maps a project and a short run id to its lookup, so a refresh does not list the backups again; a run with no backup yet is looked up again after a minute.
 	var runs sync.Map
 	return View{
-		Name:      "backups",
-		Short:     "bk",
-		OpenLabel: "Restores",
-		Title:     "Backups",
-		Action:    "backup.list",
+		Name:   "backups",
+		Short:  "bk",
+		Title:  "Backups",
+		Action: "backup.list",
 		Columns: []Column{
 			{Title: "RESOURCE", Key: "provider_resource_id", NoSort: true, Cell: resourceCell("resource_id")},
-			{Title: "TYPE", Key: "backup_type"},
+			{Title: "TYPE", Key: "backup_type", Cell: typeCell("backup_type")},
 			{Title: "CONNECTION", Key: "connection_id", NoSort: true, Cell: joined("connections", "connection_id")},
 			{Title: "STATUS", Key: "status", Status: true},
 			{Title: "CREATED", Key: "created_at"},
@@ -443,7 +422,7 @@ func backupsView(api client.ClientWithResponsesInterface) View {
 		ByName:     map[string]Join{"connection": {"connections", "connection_id"}, "schedule": {"schedules", "schedule_id"}, "resource": {"resources", "resource_id"}},
 		Connection: func(_ *Model, r Row) string { return text(r["connection_id"]) },
 		Actions: []RowAction{
-			{Key: "r", Label: "restore", Noun: "backup", Action: action.Get("backup.restore"), Changes: true, Advanced: true, Then: "View restores",
+			{Key: "r", Label: "restore", Noun: "backup", Action: action.Get("backup.restore"), Changes: true, Advanced: true, Then: "T",
 				Unavailable: func(r Row) string { return action.NotRestorable(r) },
 				Run: func(ctx context.Context, project string, r Row, fields []string) (string, error) {
 					body, err := action.RestoreBody(fields)
@@ -458,7 +437,9 @@ func backupsView(api client.ClientWithResponsesInterface) View {
 					return "", err
 				}},
 			{Key: "c", Label: "copy", Noun: "backup", Action: action.Get("backup.copy"), Changes: true,
-				Form: []Field{{Prompt: "Bucket that receives the copy: ", Required: true}},
+				Form: func(context.Context, string, Row) ([]Step, error) {
+					return []Step{{Title: "Bucket", Fields: []Field{{Key: "bucket", Prompt: "Bucket", Help: "The bucket of the customer that receives the copy", Required: true}}}}, nil
+				},
 				Run: func(ctx context.Context, project string, r Row, fields []string) (string, error) {
 					id, err := rowID(r)
 					if err != nil {
@@ -469,6 +450,13 @@ func backupsView(api client.ClientWithResponsesInterface) View {
 				}},
 		},
 		Filters: []string{"schedule_id", "resource_id", "connection_id", "run_id", "backup_type", "status"},
+		Picks: []Pick{
+			{Key: "connection_id", Title: "Connection", From: "connections"},
+			{Key: "schedule_id", Title: "Schedule", From: "schedules"},
+			{Key: "resource_id", Title: "Resource", From: "resources"},
+			{Key: "backup_type", Title: "Type", From: "backup_types"},
+			{Key: "status", Title: "Status", From: "backup_statuses", Single: true},
+		},
 		Fetch: inProject(func(ctx context.Context, q Query) (Page, error) {
 			if run := q.Filters["run_id"]; run != "" && uuid.Validate(run) != nil {
 				lookup, _ := runs.Load(q.Project + "/" + run)
@@ -492,9 +480,7 @@ func backupsView(api client.ClientWithResponsesInterface) View {
 			}
 			return listPage(ctx, q, action.BackupFetch(api, q.Project, client.BackupGetParams{}, withFilters(q.Filters)))
 		}),
-		Open: func(r Row) Target {
-			return Target{Screen: "restores", Scope: map[string]string{"backup_id": text(r["id"])}}
-		},
+		Links: []Link{linkTo("T", "Restores", "restores", "backup_id", "id"), linkTo("P", "Copies", "copies", "backup_id", "id")},
 	}
 }
 
@@ -549,6 +535,10 @@ func restoresView(api client.ClientWithResponsesInterface) View {
 			return ""
 		},
 		Filters: []string{"backup_id", "restored_resource_id", "original_resource_id", "status"},
+		Picks: []Pick{
+			{Key: "original_resource_id", Title: "Source", From: "resources"},
+			{Key: "status", Title: "Status", Statuses: []string{"QUEUED", "IN_PROGRESS", "AVAILABLE", "FAILED"}},
+		},
 		Fetch: inProject(func(ctx context.Context, q Query) (Page, error) {
 			return listPage(ctx, q, action.RestoreFetch(api, q.Project, client.RestoreGetParams{}, withFilters(q.Filters)))
 		}),
@@ -633,6 +623,10 @@ func activityView(api client.ClientWithResponsesInterface) View {
 		},
 		Joins:   []Join{{Kind: "members", Key: "account_id"}},
 		Filters: []string{"account_id", "token_id", "action", "kind"},
+		Picks: []Pick{
+			{Key: "account_id", Title: "Account", From: "members"},
+			{Key: "kind", Title: "Kind", Statuses: []string{"read", "write"}, Single: true},
+		},
 		Fetch: inProject(func(ctx context.Context, q Query) (Page, error) {
 			resp, err := api.ProjectSlugGetWithResponse(ctx, q.Project, &client.ProjectSlugGetParams{})
 			if err != nil {
@@ -667,10 +661,10 @@ func membersView(api client.ClientWithResponsesInterface) View {
 			{Title: "STATUS", Key: "account.status", Status: true, NoSort: true},
 		},
 		Actions: []RowAction{
-			{Key: "i", Label: "invite", Noun: "member", Action: action.Get("member.invite"), Changes: true, Create: true,
-				Form: []Field{
-					{Prompt: "Email: ", Required: true},
-					{Prompt: "Permissions, separated by commas, such as project/view,project/manage: ", Required: true},
+			{Key: "n", Label: "invite", Noun: "member", Action: action.Get("member.invite"), Changes: true, Create: true,
+				Form: func(ctx context.Context, _ string, _ Row) ([]Step, error) {
+					permissions, err := permissionField(ctx, api, []string{action.ProjectView})
+					return []Step{{Title: "Member", Fields: []Field{{Key: "email", Prompt: "Email", Required: true}, permissions}}}, err
 				},
 				Run: func(ctx context.Context, project string, _ Row, fields []string) (string, error) {
 					permissions := strings.FieldsFunc(fields[1], func(r rune) bool { return r == ',' || r == ' ' })
@@ -681,17 +675,15 @@ func membersView(api client.ClientWithResponsesInterface) View {
 					return "", err
 				}},
 			{Key: "e", Label: "edit", Noun: "permissions", Action: action.Get("member.set"), Changes: true,
-				Form: []Field{{Prompt: "Permissions, separated by commas: ", Required: true, Initial: func(r Row) string {
-					var names []string
+				Form: func(ctx context.Context, _ string, r Row) ([]Step, error) {
+					var held []string
 					scopes, _ := r["permissions_scope"].([]any)
 					for _, scope := range scopes {
-						granted, _ := scope.(map[string]any)["permissions"].([]any)
-						for _, permission := range granted {
-							names = append(names, text(permission))
-						}
+						held = append(held, texts(asMap(scope)["permissions"])...)
 					}
-					return strings.Join(names, ",")
-				}}},
+					permissions, err := permissionField(ctx, api, held)
+					return []Step{{Title: "Permissions", Fields: []Field{permissions}}}, err
+				},
 				Run: func(ctx context.Context, project string, r Row, fields []string) (string, error) {
 					id, err := accountRowID(r)
 					if err != nil {
@@ -744,12 +736,12 @@ func accountsView(api client.ClientWithResponsesInterface) View {
 		},
 		Actions: []RowAction{
 			{Key: "n", Label: "new", Noun: "service account", Action: action.Get("account.create"), Changes: true, Create: true,
-				Form: []Field{
-					{Prompt: "Name: ", Required: true},
-					{Prompt: "What it may do, as slug=permission,permission separated by spaces: ", Required: true},
+				Form: func(ctx context.Context, project string, _ Row) ([]Step, error) {
+					access, err := accessStep(ctx, api, project, nil)
+					return []Step{{Title: "Name", Fields: []Field{{Key: "name", Prompt: "Name", Required: true}}}, access}, err
 				},
 				Run: func(ctx context.Context, _ string, _ Row, fields []string) (string, error) {
-					input, err := action.AccountInput(ctx, api, fields[0], "", strings.Fields(fields[1]))
+					input, err := action.AccountInput(ctx, api, fields[0], "", accessScopes(fields[1], fields[2]))
 					if err != nil {
 						return "", err
 					}
@@ -757,17 +749,28 @@ func accountsView(api client.ClientWithResponsesInterface) View {
 					return "", err
 				}},
 			{Key: "e", Label: "edit", Noun: "account", Action: action.Get("account.update"), Changes: true,
-				Form: []Field{
-					{Prompt: "Name: ", Required: true, Initial: func(r Row) string { return text(lookup(r, "account.name")) }},
-					{Prompt: "Email (optional): ", Initial: func(r Row) string { return text(lookup(r, "account.email")) }},
-					{Prompt: "What a service account may do, as slug=permission,permission separated by spaces; empty keeps it: "},
+				Form: func(ctx context.Context, project string, r Row) ([]Step, error) {
+					first := Step{Title: "Name", Fields: []Field{
+						{Key: "name", Prompt: "Name", Required: true, Initial: []string{text(lookup(r, "account.name"))}},
+						{Key: "email", Prompt: "Email (optional)", Initial: []string{text(lookup(r, "account.email"))}},
+					}}
+					if text(lookup(r, "account.type")) != "SERVICE_ACCOUNT" {
+						return []Step{first}, nil
+					}
+					first.Fields = append(first.Fields, Field{Key: "change", Prompt: "Access", Choices: []Choice{{"Keep what it may do", "no"}, {"Change it for the projects I pick", "yes"}}})
+					access, err := accessStep(ctx, api, project, func(a Answers) bool { return a.one("change") != "yes" })
+					return []Step{first, access}, err
 				},
 				Run: func(ctx context.Context, _ string, r Row, fields []string) (string, error) {
 					id, err := accountRowID(r)
 					if err != nil {
 						return "", err
 					}
-					input, err := action.AccountInput(ctx, api, fields[0], fields[1], strings.Fields(fields[2]))
+					var scopes []string
+					if len(fields) > 2 {
+						scopes = accessScopes(fields[3], fields[4])
+					}
+					input, err := action.AccountInput(ctx, api, fields[0], fields[1], scopes)
 					if err != nil {
 						return "", err
 					}
@@ -801,12 +804,9 @@ func tokensView(api client.ClientWithResponsesInterface) View {
 		},
 		Actions: []RowAction{
 			{Key: "n", Label: "new", Noun: "token", Action: action.Get("token.create"), Changes: true, Create: true, Copy: true,
-				Form: []Field{
-					{Prompt: "Name (optional): "},
-					{Prompt: "Expires, such as 2027-01-31 or 2027-01-31T12:00:00Z: ", Required: true},
-				},
+				Form: func(context.Context, string, Row) ([]Step, error) { return tokenSteps(time.Now()), nil },
 				Run: func(ctx context.Context, _ string, r Row, fields []string) (string, error) {
-					expiry, err := action.ParseExpiry(fields[1])
+					expiry, err := action.ParseExpiry(cmp.Or(fields[2], fields[1]))
 					if err != nil {
 						return "", err
 					}
