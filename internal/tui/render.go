@@ -26,6 +26,8 @@ var (
 	bold    = lipgloss.NewStyle().Bold(true)
 	faint   = lipgloss.NewStyle().Faint(true)
 	reverse = lipgloss.NewStyle().Reverse(true)
+
+	brandStyle = lipgloss.NewStyle().Foreground(linkColour).Bold(true)
 )
 
 const help = ` Moving around

@@ -244,3 +244,19 @@ func TestControlCharactersAreRemovedFromNumbersAndTitle(t *testing.T) {
 	require.NotContains(t, m.View().Content, "\x1b[2J")
 	require.NotContains(t, m.View().Content, "\x07")
 }
+
+func TestHeader_ShowsTheNameOfTheProduct(t *testing.T) {
+	m, _ := startApp(t, "shop")
+	require.Contains(t, header(m), logo[0])
+	requireFits(t, m, 160, 30)
+
+	for _, size := range []tea.WindowSizeMsg{{Width: 90, Height: 24}, {Width: 78, Height: 18}} {
+		send(m, size)
+		require.NotContains(t, header(m), logo[0])
+		require.Contains(t, header(m), "TRUSTATTIC", "at %d columns", size.Width)
+		require.Contains(t, header(m), "Project: shop")
+		requireFits(t, m, size.Width, size.Height)
+	}
+	send(m, tea.WindowSizeMsg{Width: 40, Height: 18})
+	require.NotContains(t, header(m), "TRUSTATTIC", "the project comes first where there is room for one")
+}

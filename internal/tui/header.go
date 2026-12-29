@@ -19,6 +19,16 @@ const (
 	headerRows = 6
 )
 
+// brand is the name of the product where the logo does not fit.
+const brand = "TRUSTATTIC"
+
+// logo is the name at the right of the header.
+var logo = []string{
+	"╔╦╗╦═╗╦ ╦╔═╗╔╦╗╔═╗╔╦╗╔╦╗╦╔═╗",
+	" ║ ╠╦╝║ ║╚═╗ ║ ╠═╣ ║  ║ ║║  ",
+	" ╩ ╩╚═╚═╝╚═╝ ╩ ╩ ╩ ╩  ╩ ╩╚═╝",
+}
+
 // menuKey is one key of the menu: the key as typed and what it does.
 type menuKey struct{ key, label string }
 
@@ -119,7 +129,11 @@ func (m *Model) headerLines(n int) []string {
 		project += " " + lipgloss.NewStyle().Foreground(statusRed).Bold(true).Render("READ-ONLY")
 	}
 	if n == 1 {
-		return []string{" " + project + "  Account: " + clean(m.account) + "  API: " + api}
+		line := " " + project + "  Account: " + clean(m.account) + "  API: " + api
+		if name := " " + brandStyle.Render(brand) + " "; ansi.StringWidth(name+line) <= m.width {
+			line = name + line
+		}
+		return []string{line}
 	}
 	info := []string{
 		project,
@@ -178,6 +192,17 @@ func (m *Model) headerLines(n int) []string {
 		for i := range lines {
 			lines[i] += fit(at(cells, i), width) + "  "
 		}
+	}
+
+	free := m.width - ansi.StringWidth(lines[0]) - ansi.StringWidth(logo[0]) - 1
+	if free < 0 {
+		// The last line of the info is empty.
+		last := headerRows - 1
+		lines[last] = " " + fit(brandStyle.Render(brand), infoWidth) + ansi.Cut(lines[last], infoWidth+1, m.width+infoWidth)
+		return lines
+	}
+	for i, part := range logo {
+		lines[i] += strings.Repeat(" ", free) + brandStyle.Render(part)
 	}
 	return lines
 }
