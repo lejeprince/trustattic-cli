@@ -543,6 +543,12 @@ func (m *Model) backupPage(r Row) page {
 			p.add("Run ID", run, tableLink("backups", "run_id", run))
 		}
 	}
+	if r["held"] == true {
+		p.section("Hold")
+		p.add("", "Retention keeps this backup until it is released", nil)
+		p.add("Held since", when(r["held_at"]), nil)
+		p.add("Reason", cmp.Or(text(r["hold_reason"]), "None given"), nil)
+	}
 	p.section("Restore")
 	p.add("", cmp.Or(action.NotRestorable(r), "This backup can be restored"), nil)
 	return p

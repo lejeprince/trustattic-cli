@@ -414,6 +414,7 @@ func backupsView(api client.ClientWithResponsesInterface) View {
 			{Title: "CREATED", Key: "created_at"},
 			{Title: "SCHEDULE", Key: "schedule_id", NoSort: true, Extra: true, Cell: joined("schedules", "schedule_id")},
 			{Title: "RESTORABLE", Key: "restorable", Extra: true},
+			{Title: "HELD", Key: "held", Extra: true},
 			{Title: "REGION", Key: "provider_region", Extra: true},
 			{Title: "LAST SEEN", Key: "last_seen_at", Extra: true},
 		},
@@ -448,14 +449,51 @@ func backupsView(api client.ClientWithResponsesInterface) View {
 					_, err = action.CopyBackup(ctx, api, project, id, fields[0])
 					return "", err
 				}},
+			{Key: "h", Label: "hold", Noun: "backup", Action: action.Get("backup.hold"), Changes: true,
+				Unavailable: func(r Row) string {
+					switch {
+					case r["held"] == true:
+						return "The backup is already held"
+					case r["status"] == "DELETED":
+						return "The backup was deleted"
+					}
+					return ""
+				},
+				Form: func(context.Context, string, Row) ([]Step, error) {
+					return []Step{{Title: "Hold", Fields: []Field{{Key: "reason", Prompt: "Reason (optional)", Help: "Shown to everyone who can view the backup"}}}}, nil
+				},
+				Run: func(ctx context.Context, project string, r Row, fields []string) (string, error) {
+					id, err := rowID(r)
+					if err != nil {
+						return "", err
+					}
+					_, err = action.HoldBackup(ctx, api, project, id, fields[0])
+					return "", err
+				}},
+			{Key: "h", Label: "release", Noun: "backup", Action: action.Get("backup.release"), Changes: true,
+				Unavailable: func(r Row) string {
+					if r["held"] != true {
+						return "The backup is not held"
+					}
+					return ""
+				},
+				Run: func(ctx context.Context, project string, r Row, _ []string) (string, error) {
+					id, err := rowID(r)
+					if err != nil {
+						return "", err
+					}
+					_, err = action.ReleaseBackup(ctx, api, project, id)
+					return "", err
+				}},
 		},
-		Filters: []string{"schedule_id", "resource_id", "connection_id", "run_id", "backup_type", "status"},
+		Filters: []string{"schedule_id", "resource_id", "connection_id", "run_id", "backup_type", "status", "held"},
 		Picks: []Pick{
 			{Key: "connection_id", Title: "Connection", From: "connections"},
 			{Key: "schedule_id", Title: "Schedule", From: "schedules"},
 			{Key: "resource_id", Title: "Resource", From: "resources"},
 			{Key: "backup_type", Title: "Type", From: "backup_types"},
 			{Key: "status", Title: "Status", From: "backup_statuses", Single: true},
+			{Key: "held", Title: "Held", From: "held", Single: true},
 		},
 		Fetch: inProject(func(ctx context.Context, q Query) (Page, error) {
 			if run := q.Filters["run_id"]; run != "" && uuid.Validate(run) != nil {

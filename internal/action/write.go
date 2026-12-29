@@ -193,6 +193,34 @@ func CopyBackup(ctx context.Context, api client.ClientWithResponsesInterface, sl
 	return resp.Body, nil
 }
 
+// HoldBackup keeps the backup from retention and returns it; holding a held backup changes only its reason.
+func HoldBackup(ctx context.Context, api client.ClientWithResponsesInterface, slug string, id uuid.UUID, reason string) ([]byte, error) {
+	var body client.BackupHoldPutJSONRequestBody
+	if reason != "" {
+		body.Reason = &reason
+	}
+	resp, err := api.BackupHoldPutWithResponse(ctx, slug, id, &client.BackupHoldPutParams{}, body)
+	if err != nil {
+		return nil, failed("hold backup", err)
+	}
+	if err := cli.CheckStatus(resp.StatusCode(), resp.Body); err != nil {
+		return nil, fmt.Errorf("hold backup: %w", err)
+	}
+	return resp.Body, nil
+}
+
+// ReleaseBackup ends the hold of the backup and returns it.
+func ReleaseBackup(ctx context.Context, api client.ClientWithResponsesInterface, slug string, id uuid.UUID) ([]byte, error) {
+	resp, err := api.BackupHoldDeleteWithResponse(ctx, slug, id, &client.BackupHoldDeleteParams{})
+	if err != nil {
+		return nil, failed("release backup", err)
+	}
+	if err := cli.CheckStatus(resp.StatusCode(), resp.Body); err != nil {
+		return nil, fmt.Errorf("release backup: %w", err)
+	}
+	return resp.Body, nil
+}
+
 // RestoreBody is the optional fields of a restore, written as `field=value` with the API's own names: disk fields (name, zone, volume_type, kms_key_id, size_gb, iops, throughput_mibps) or the database field (network_ref), not both.
 func RestoreBody(pairs []string) (client.BackupRestorePutJSONRequestBody, error) {
 	var disk client.BackupDiskRestoreRequest

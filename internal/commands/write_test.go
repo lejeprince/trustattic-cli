@@ -358,6 +358,59 @@ func TestCopyList(t *testing.T) {
 	require.Equal(t, 2, cli.ExitCode(err), "a backup id is needed")
 }
 
+func TestBackupHoldAndRelease(t *testing.T) {
+	path := "/project/acme/backup/" + id1 + "/hold"
+	routes := map[string]answer{
+		"PUT " + path:    {200, `{"id":"` + id1 + `","status":"AVAILABLE","held":true,"hold_reason":"audit"}`},
+		"DELETE " + path: {200, `{"id":"` + id1 + `","status":"AVAILABLE","held":false}`},
+	}
+	hold := []string{"backup", "hold", id1, "--project", "acme"}
+	release := []string{"backup", "release", id1, "--project", "acme"}
+
+	t.Run("a hold sends the reason without asking and shows the backup", func(t *testing.T) {
+		calls := writable(t, routes)
+		out, _, err := run(t, context.Background(), noTerminal(t), append(hold, "--reason", "audit", "-o", "json")...)
+		require.NoError(t, err)
+		require.Equal(t, []sent{{"PUT", path, `{"reason":"audit"}`}}, changes(*calls))
+		require.Contains(t, out, `"held": true`)
+	})
+	t.Run("a hold needs no reason", func(t *testing.T) {
+		calls := writable(t, routes)
+		_, _, err := run(t, context.Background(), noTerminal(t), hold...)
+		require.NoError(t, err)
+		require.Equal(t, []sent{{"PUT", path, `{}`}}, changes(*calls))
+	})
+	t.Run("a release asks first", func(t *testing.T) {
+		calls := writable(t, routes)
+		_, _, err := run(t, context.Background(), noTerminal(t), release...)
+		require.Equal(t, 2, cli.ExitCode(err))
+		_, errOut, err := run(t, context.Background(), strings.NewReader("n\n"), release...)
+		require.Equal(t, 2, cli.ExitCode(err))
+		require.Contains(t, errOut, "Retention may delete")
+		require.Empty(t, changes(*calls))
+	})
+	t.Run("--yes releases", func(t *testing.T) {
+		calls := writable(t, routes)
+		_, _, err := run(t, context.Background(), noTerminal(t), append(release, "--yes")...)
+		require.NoError(t, err)
+		require.Equal(t, []sent{{"DELETE", path, ""}}, changes(*calls))
+	})
+	t.Run("an id that is not a UUID sends nothing", func(t *testing.T) {
+		calls := writable(t, routes)
+		for _, verb := range []string{"hold", "release"} {
+			_, _, err := run(t, context.Background(), noTerminal(t), "backup", verb, "x", "--project", "acme")
+			require.Equal(t, 2, cli.ExitCode(err))
+		}
+		require.Empty(t, *calls)
+	})
+	t.Run("the API refusing shows its answer", func(t *testing.T) {
+		writable(t, map[string]answer{"PUT " + path: {409, `{"message":"the backup is deleted"}`}})
+		_, _, err := run(t, context.Background(), noTerminal(t), hold...)
+		require.Equal(t, 1, cli.ExitCode(err))
+		require.Contains(t, err.Error(), "the backup is deleted")
+	})
+}
+
 func TestNotificationList(t *testing.T) {
 	calls := writable(t, map[string]answer{"GET /project/acme/notification": {200, envelope(
 		`{"id":"` + id1 + `","kind":"backup_failed","severity":"error","subject_type":"resource","subject_id":"` + id2 + `","message":"backup failed"}`,
@@ -379,6 +432,8 @@ func TestWrites_ReadOnlyStopsEveryChangeBeforeAnyRequest(t *testing.T) {
 		"schedule delete":   {"schedule", "delete", id1, "--yes"},
 		"backup restore":    {"backup", "restore", id1, "--yes"},
 		"backup copy":       {"backup", "copy", id1, "--bucket", "archive", "--yes"},
+		"backup hold":       {"backup", "hold", id1},
+		"backup release":    {"backup", "release", id1, "--yes"},
 		"project create":    {"project", "create", "Shop"},
 		"project update":    {"project", "update", "acme", "--name", "Shop"},
 		"member invite":     {"member", "invite", "max@example.com", "--permission", "project/view"},

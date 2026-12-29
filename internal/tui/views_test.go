@@ -221,7 +221,7 @@ func TestViews_OneForEveryViewingAction(t *testing.T) {
 	}
 
 	writing := []string{
-		"connection.create", "connection.update", "connection.check", "connection.delete", "schedule.run", "schedule.pause", "schedule.resume", "schedule.delete", "schedule.create", "schedule.update", "backup.restore", "backup.copy",
+		"connection.create", "connection.update", "connection.check", "connection.delete", "schedule.run", "schedule.pause", "schedule.resume", "schedule.delete", "schedule.create", "schedule.update", "backup.restore", "backup.copy", "backup.hold", "backup.release",
 		"project.create", "project.update", "member.invite", "member.set", "member.remove", "member.leave",
 		"account.create", "account.update", "token.create", "token.revoke",
 	}

@@ -131,6 +131,8 @@ func (c *catalog) choices(kind string) []Choice {
 		for _, s := range c.types.BackupStatus {
 			out = append(out, Choice{statusWord("backups", s), s})
 		}
+	case "held":
+		return []Choice{{"Held", "true"}, {"Not held", "false"}}
 	case "regions":
 		count := c.counted("provider_region")
 		for _, region := range slices.Sorted(maps.Keys(count)) {
