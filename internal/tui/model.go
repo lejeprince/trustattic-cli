@@ -456,6 +456,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.viewport.SetHeight(max(1, m.layout().body-len(m.textDialog())))
 	if s.panel && s.loaded && m.mode == modeList {
 		lines, _ := m.renderPage(max(1, m.width-2))
+		// A bare line is as wide as the screen, and the viewport counts its mark as one more column.
+		m.viewport.SetWidth(m.width + 1)
 		m.viewport.SetContent(strings.Join(lines, "\n"))
 	}
 	window := m.rowsShown()
@@ -591,10 +593,6 @@ func (m *Model) onKey(msg tea.KeyPressMsg) tea.Cmd {
 		default:
 			m.message = "this is the first screen: :q or ctrl+c quits"
 		}
-	case "tab", "right":
-		return m.moveTab(1)
-	case "shift+tab", "left":
-		return m.moveTab(-1)
 	case "f":
 		if len(s.view.Picks) == 0 {
 			m.message = "this screen has no filters, / searches its rows"

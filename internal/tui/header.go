@@ -19,36 +19,58 @@ const (
 	headerRows = 6
 )
 
+// brand is the name of the product where the logo does not fit.
+const brand = "TRUSTATTIC"
+
+// logo is the name at the right of the header.
+var logo = []string{
+	"╔╦╗╦═╗╦ ╦╔═╗╔╦╗╔═╗╔╦╗╔╦╗╦╔═╗",
+	" ║ ╠╦╝║ ║╚═╗ ║ ╠═╣ ║  ║ ║║  ",
+	" ╩ ╩╚═╚═╝╚═╝ ╩ ╩ ╩ ╩  ╩ ╩╚═╝",
+}
+
 // menuKey is one key of the menu: the key as typed and what it does.
 type menuKey struct{ key, label string }
 
 // menu is the keys that work on the row and the screen on show; an action the person may not use or that does not fit the row is left out.
-func (m *Model) menu() []menuKey {
+// off is the keys read-only mode turns off, shown so that nobody looks for them.
+func (m *Model) menu() (keys, off []menuKey) {
 	s := &m.screen
 	if m.form != nil {
-		return m.form.keys()
+		return m.form.keys(), nil
 	}
 	if m.pending != nil {
-		return []menuKey{{"esc", "Cancel"}}
+		return []menuKey{{"esc", "Cancel"}}, nil
 	}
 	if m.mode == modeText {
-		keys := []menuKey{{"esc", "Back"}, {"up/down", "Scroll"}}
+		keys = []menuKey{{"esc", "Back"}, {"up/down", "Scroll"}}
 		if m.copy != "" {
 			keys = append(keys, menuKey{"c", "Copy"})
 		}
-		return keys
+		return keys, nil
 	}
 
+	// change adds a key that changes something.
+	change := func(key, label string) {
+		if cli.ReadOnly() {
+			off = append(off, menuKey{key, label + " (read-only)"})
+			return
+		}
+		keys = append(keys, menuKey{key, label})
+	}
 	rows := m.visible()
-	keys := []menuKey{{"enter", cmp.Or(s.view.OpenLabel, "Details")}, {"esc", "Back"}}
+	keys = []menuKey{{"enter", cmp.Or(s.view.OpenLabel, "Details")}, {"esc", "Back"}, {":", "Go to"}}
 	if s.panel {
-		keys = []menuKey{{"esc", "Back"}, {"up/down", "Links"}}
+		keys = []menuKey{{"esc", "Back"}, {":", "Go to"}, {"up/down", "Links"}}
 		if s.focus > 0 {
 			keys = append(keys, menuKey{"enter", "Follow"})
 		}
+		if m.pageLink() != "" {
+			keys = append(keys, menuKey{"ctrl+o", "Open the link"}, menuKey{"ctrl+y", "Copy the link"})
+		}
 	}
-	if s.view.Name == "home" || (s.view.Form != nil && m.canAdd()) {
-		keys = append(keys, menuKey{"n", map[bool]string{true: "New schedule", false: "New"}[s.view.Name == "resources"]})
+	if s.view.Name == "home" || (s.view.Form != nil && m.mayAdd()) {
+		change("n", map[bool]string{true: "New schedule", false: "New"}[s.view.Name == "resources"])
 	}
 	if s.cursor < len(rows) {
 		for _, link := range s.view.Links {
@@ -56,26 +78,31 @@ func (m *Model) menu() []menuKey {
 		}
 	}
 	for _, ra := range s.view.Actions {
-		if row, hasRow := m.rowFor(ra); hasRow && (!ra.Changes || !cli.ReadOnly()) && m.offered(ra) && ra.why(row) == "" {
-			keys = append(keys, menuKey{ra.Key, strings.ToUpper(ra.Label[:1]) + ra.Label[1:]})
+		if row, hasRow := m.rowFor(ra); hasRow && m.offered(ra) && ra.why(row) == "" {
+			label := strings.ToUpper(ra.Label[:1]) + ra.Label[1:]
+			if ra.Changes {
+				change(ra.Key, label)
+			} else {
+				keys = append(keys, menuKey{ra.Key, label})
+			}
 		}
 	}
 	if m.connectionOf() != "" {
 		keys = append(keys, menuKey{"o", "Connection"})
 	}
-	if !cli.ReadOnly() && s.cursor < len(rows) {
+	if s.cursor < len(rows) {
 		if form := s.view.Form; form != nil && form.Update.ID != "" && m.permitted(form.Update) {
-			keys = append(keys, menuKey{"e", "Edit"})
+			change("e", "Edit")
 		}
 		if edit := s.view.Edit; edit != nil && m.permitted(edit.Action) {
-			keys = append(keys, menuKey{"E", "Edit YAML"})
+			change("E", "Edit YAML")
 		}
 	}
 	if s.view.Use && s.cursor < len(rows) {
 		keys = append(keys, menuKey{"u", "Use"})
 	}
 	if s.panel {
-		return append(keys, menuKey{"y", "YAML"}, menuKey{"?", "Help"})
+		return append(keys, menuKey{"y", "YAML"}, menuKey{"?", "Help"}), off
 	}
 	if len(s.view.Picks) > 0 {
 		keys = append(keys, menuKey{"f", "Filter"})
@@ -86,7 +113,7 @@ func (m *Model) menu() []menuKey {
 	if s.view.OpenLabel != "" {
 		keys = append(keys, menuKey{"d", "Details"})
 	}
-	return append(keys, menuKey{"y", "YAML"}, menuKey{"/", "Search"}, menuKey{":", "Go to"}, menuKey{"s", "Sort"}, menuKey{"?", "Help"})
+	return append(keys, menuKey{"y", "YAML"}, menuKey{"/", "Search"}, menuKey{"s", "Sort"}, menuKey{"?", "Help"}), off
 }
 
 // headerLines is the header, n lines: the info on the left, the project numbers in the middle and the keys on the right.
@@ -102,7 +129,11 @@ func (m *Model) headerLines(n int) []string {
 		project += " " + lipgloss.NewStyle().Foreground(statusRed).Bold(true).Render("READ-ONLY")
 	}
 	if n == 1 {
-		return []string{" " + project + "  Account: " + clean(m.account) + "  API: " + api}
+		line := " " + project + "  Account: " + clean(m.account) + "  API: " + api
+		if name := " " + brandStyle.Render(brand) + " "; ansi.StringWidth(name+line) <= m.width {
+			line = name + line
+		}
+		return []string{line}
 	}
 	info := []string{
 		project,
@@ -137,7 +168,8 @@ func (m *Model) headerLines(n int) []string {
 			lines[i] += fit(at(part, i), min(width, 20)) + "  "
 		}
 	}
-	keys := m.menu()
+	on, off := m.menu()
+	keys := slices.Concat(on, off)
 	for col := 0; col*headerRows < len(keys); col++ {
 		part := keys[col*headerRows : min((col+1)*headerRows, len(keys))]
 		cells := make([]string, len(part))
@@ -149,6 +181,9 @@ func (m *Model) headerLines(n int) []string {
 		}
 		for i, k := range part {
 			cells[i] = fit(shown[i], keyWidth) + " " + k.label
+			if col*headerRows+i >= len(on) {
+				cells[i] = faint.Render(cells[i])
+			}
 			width = max(width, ansi.StringWidth(cells[i]))
 		}
 		if ansi.StringWidth(lines[0])+width > m.width {
@@ -157,6 +192,17 @@ func (m *Model) headerLines(n int) []string {
 		for i := range lines {
 			lines[i] += fit(at(cells, i), width) + "  "
 		}
+	}
+
+	free := m.width - ansi.StringWidth(lines[0]) - ansi.StringWidth(logo[0]) - 1
+	if free < 0 {
+		// The last line of the info is empty.
+		last := headerRows - 1
+		lines[last] = " " + fit(brandStyle.Render(brand), infoWidth) + ansi.Cut(lines[last], infoWidth+1, m.width+infoWidth)
+		return lines
+	}
+	for i, part := range logo {
+		lines[i] += strings.Repeat(" ", free) + brandStyle.Render(part)
 	}
 	return lines
 }

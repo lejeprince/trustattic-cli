@@ -1,9 +1,12 @@
 package tui
 
 import (
+	"slices"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/stretchr/testify/require"
 	"github.com/trustattic/trustattic-cli/internal/cli"
 )
@@ -81,4 +84,95 @@ func TestPrompt_ASlugWithControlCharactersIsNotSuggested(t *testing.T) {
 		require.NotContains(t, s, "\x1b")
 	}
 	require.Contains(t, m.input.AvailableSuggestions(), "backups acme")
+}
+
+// promptBox is the prompt's lines on the screen.
+func promptBox(m *Model) string {
+	lines := frameLines(m)
+	header := m.layout().header
+	return strings.Join(lines[header:header+m.layout().prompt], "\n")
+}
+
+func TestPrompt_HintsNarrowAsYouType(t *testing.T) {
+	m, _ := startApp(t, "shop")
+	require.Contains(t, keysOf(m), "<:> Go to")
+	typ(m, ":")
+	for _, want := range []string{"home", "connections", "resources", "schedules", "backups", "restores", "quit"} {
+		require.Contains(t, promptBox(m), want)
+	}
+	require.NotContains(t, promptBox(m), "runs", "a screen that needs a row")
+
+	typ(m, "re")
+	require.Contains(t, promptBox(m), "resources")
+	require.Contains(t, promptBox(m), "restores")
+	require.NotContains(t, promptBox(m), "connections")
+	press(m, tea.KeyEnter)
+	require.Contains(t, title(m), " Resources(shop)[", "Enter opens the completed screen")
+
+	typ(m, ":nope")
+	require.Contains(t, promptBox(m), "connections")
+	require.Contains(t, m.View().Content, lipgloss.NewStyle().Foreground(statusYellow).Render("connections"))
+	send(m, tea.WindowSizeMsg{Width: 200, Height: 30})
+	require.Contains(t, promptBox(m), "no such screen, there is:")
+	press(m, tea.KeyEscape)
+	require.Contains(t, title(m), " Resources(shop)[")
+}
+
+func TestPrompt_HintsAreTheProjectsAfterAScreen(t *testing.T) {
+	m, _ := startApp(t, "shop")
+	typ(m, ":backups ")
+	require.Contains(t, promptBox(m), "acme")
+	typ(m, "ac")
+	press(m, tea.KeyEnter)
+	require.Contains(t, title(m), " Backups(acme)[")
+
+	typ(m, ":backups zz")
+	require.Contains(t, promptBox(m), "no such project, there is:")
+}
+
+func TestPrompt_HintsFitASmallWindow(t *testing.T) {
+	for _, size := range []tea.WindowSizeMsg{{Width: 80, Height: 24}, {Width: 40, Height: 16}, {Width: 24, Height: 10}} {
+		m, _ := startApp(t, "shop")
+		send(m, size)
+		typ(m, ":")
+		requireFits(t, m, size.Width, size.Height)
+		if size.Width == 80 {
+			require.Contains(t, promptBox(m), "quit", "every name is shown, on more lines")
+		}
+	}
+}
+
+func TestPrompt_BackspaceOnNothingClosesIt(t *testing.T) {
+	m, _ := startApp(t, "shop")
+	typ(m, ":a")
+	press(m, tea.KeyBackspace)
+	require.Equal(t, ':', m.promptKind)
+	press(m, tea.KeyBackspace)
+	require.Zero(t, m.promptKind)
+
+	typ(m, ":")
+	press(m, tea.KeyEnter)
+	require.Contains(t, title(m), "Home")
+	require.NotContains(t, footer(m), "unknown screen")
+}
+
+func TestPrompt_TheTableStaysWhileYouType(t *testing.T) {
+	for _, width := range []int{80, 130, 160} {
+		m, _ := startApp(t, "shop")
+		send(m, tea.WindowSizeMsg{Width: width, Height: 30})
+		typ(m, ":")
+		table := func() int {
+			return slices.IndexFunc(frameLines(m), func(l string) bool { return strings.Contains(l, "Home(shop)") })
+		}
+		at := table()
+		require.Positive(t, at)
+		for _, key := range []string{"r", "e", "s"} {
+			typ(m, key)
+			require.Equal(t, at, table(), "at %d columns after %q", width, m.input.Value())
+		}
+		requireFits(t, m, width, 30)
+	}
+	m, _ := startApp(t, "shop")
+	typ(m, ":re")
+	require.Regexp(t, `:resources +resources  restores`, promptBox(m), "beside the text when there is room")
 }

@@ -185,7 +185,9 @@ func TestActions_ReadOnlyShowsInTheHeaderAndStopsEveryChange(t *testing.T) {
 	require.Contains(t, header(m), "READ-ONLY")
 
 	goTo(m, "schedules")
-	require.NotContains(t, keysOf(m), "<r> Run")
+	require.Contains(t, keysOf(m), "<r> Run (read-only)")
+	require.Contains(t, keysOf(m), "<e> Edit (read-only)")
+	require.Contains(t, m.View().Content, faint.Render("<r>      Run (read-only)"), "greyed out")
 	typ(m, "r")
 	require.Contains(t, footer(m), "read-only")
 	ctrlD(m)
@@ -504,7 +506,7 @@ func TestForms_RevokeATokenAsksForTheName(t *testing.T) {
 func TestForms_ReadOnlyStopsNewAndEdit(t *testing.T) {
 	t.Setenv("TRUSTATTIC_READONLY", "1")
 	m, platform := startApp(t, "")
-	require.NotContains(t, keysOf(m), "<n> New")
+	require.Contains(t, keysOf(m), "<n> New (read-only)")
 
 	typ(m, "n")
 	require.Contains(t, footer(m), "read-only")

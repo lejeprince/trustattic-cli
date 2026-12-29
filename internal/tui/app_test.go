@@ -129,23 +129,16 @@ func TestLinks_OpenFromTheDetailsToo(t *testing.T) {
 	require.Contains(t, title(m), "Details(Resources/orders-db)")
 }
 
-func TestTabs_WalkOverTheSectionsAndEscGoesHome(t *testing.T) {
+func TestKeys_ArrowsAndTabStayOnTheScreen(t *testing.T) {
 	m, _ := startApp(t, "shop")
-	require.Contains(t, header(m), " Home   Connections   Resources ")
-	press(m, tea.KeyTab)
-	require.Contains(t, title(m), "Connections")
-	press(m, tea.KeyRight)
-	require.Contains(t, title(m), "Resources")
-	press(m, tea.KeyLeft)
-	press(m, tea.KeyLeft)
-	press(m, tea.KeyLeft)
-	require.Contains(t, title(m), "Members", "the tabs go round")
-
-	for _, want := range []string{"Home", "Projects", "Projects"} {
-		typ(m, "q")
-		require.Contains(t, title(m), want)
+	for _, screen := range []string{"home", "resources"} {
+		goTo(m, screen)
+		before := title(m)
+		for _, key := range []rune{tea.KeyRight, tea.KeyLeft, tea.KeyTab} {
+			press(m, key)
+			require.Equal(t, before, title(m))
+		}
 	}
-	require.Contains(t, footer(m), ":q or ctrl+c quits")
 }
 
 func TestDrill_EscAndQGoBackOneScreenAtATime(t *testing.T) {

@@ -12,11 +12,11 @@ import (
 	"github.com/trustattic/trustattic-cli/internal/client"
 )
 
-// NewBackupCommand builds `trustattic backup`: list, get, restore and copy.
+// NewBackupCommand builds `trustattic backup`: list, get, restore, copy, hold and release.
 func NewBackupCommand() *cobra.Command {
-	var project, status, bucket string
+	var project, status, bucket, reason string
 	var backupTypes, advanced []string
-	var yes bool
+	var yes, held bool
 	var scheduleIDs, resourceIDs, connectionIDs, runIDs uuidList
 	backup := group("backup", "Backups")
 	backup.PersistentFlags().StringVar(&project, "project", "", projectUsage)
@@ -40,6 +40,9 @@ func NewBackupCommand() *cobra.Command {
 			if status != "" {
 				params.Status = &status
 			}
+			if cmd.Flags().Changed("held") {
+				params.Held = &held
+			}
 			return showAll(cmd, action.BackupFetch(api, slug, params))
 		},
 	}
@@ -49,6 +52,7 @@ func NewBackupCommand() *cobra.Command {
 	list.Flags().Var(&runIDs, "run-id", "only backups of this run (repeatable)")
 	list.Flags().StringSliceVar(&backupTypes, "backup-type", nil, "only backups of this type, such as disk (repeatable)")
 	list.Flags().StringVar(&status, "status", "", "only backups with this status")
+	list.Flags().BoolVar(&held, "held", false, "only backups that are held; --held=false for those that are not")
 	backup.AddCommand(list)
 
 	backup.AddCommand(&cobra.Command{
@@ -143,6 +147,57 @@ func NewBackupCommand() *cobra.Command {
 	copyBackup.Flags().StringVar(&bucket, "bucket", "", "bucket that receives the copy")
 	copyBackup.Flags().BoolVar(&yes, "yes", false, "copy without asking")
 	backup.AddCommand(copyBackup)
+
+	hold := &cobra.Command{
+		Use:     "hold <id>",
+		Short:   "Keep a backup from retention until it is released; on a held backup it changes the reason",
+		Args:    cli.Args(cobra.ExactArgs(1)),
+		PreRunE: refuseInReadOnly,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			id, err := uuid.Parse(args[0])
+			if err != nil {
+				return fmt.Errorf("%w: backup id: %w", cli.ErrUsage, err)
+			}
+			api, slug, err := scoped(project)
+			if err != nil {
+				return err
+			}
+			kept, err := action.HoldBackup(cmd.Context(), api, slug, id, reason)
+			if err != nil {
+				return err
+			}
+			return show(cmd, kept)
+		},
+	}
+	hold.Flags().StringVar(&reason, "reason", "", "why it is held, shown to everyone who can view the backup")
+	backup.AddCommand(hold)
+
+	release := &cobra.Command{
+		Use:     "release <id>",
+		Short:   "Release a held backup; retention may delete it from its next run",
+		Args:    cli.Args(cobra.ExactArgs(1)),
+		PreRunE: refuseInReadOnly,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			id, err := uuid.Parse(args[0])
+			if err != nil {
+				return fmt.Errorf("%w: backup id: %w", cli.ErrUsage, err)
+			}
+			api, slug, err := scoped(project)
+			if err != nil {
+				return err
+			}
+			if err := confirm(cmd, action.Get("backup.release"), yes, "Release backup "+args[0]+"?", ""); err != nil {
+				return err
+			}
+			released, err := action.ReleaseBackup(cmd.Context(), api, slug, id)
+			if err != nil {
+				return err
+			}
+			return show(cmd, released)
+		},
+	}
+	release.Flags().BoolVar(&yes, "yes", false, "release without asking")
+	backup.AddCommand(release)
 	return backup
 }
 

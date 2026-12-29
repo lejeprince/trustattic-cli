@@ -314,7 +314,7 @@ func TestKeys_Help(t *testing.T) {
 	m := start(t, 120, 40, newFakeView(1, rowNames).View)
 
 	typ(m, "?")
-	for _, word := range []string{"go to a screen", "filter", "details", "back", "1-9", "Tab", ":backups shop", "Esc, q", "the next section"} {
+	for _, word := range []string{"go to a screen", "filter", "details", "back", "1-9", "Tab", ":backups shop", "Esc, q", "the names are shown while you type"} {
 		require.Contains(t, frame(m), word, word)
 	}
 	typ(m, "G")

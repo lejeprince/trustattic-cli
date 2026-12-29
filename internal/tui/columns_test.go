@@ -32,7 +32,7 @@ func TestViews_ColumnsOfTheDesign(t *testing.T) {
 	wide := map[string][]string{
 		"resources": {"PROVIDER", "CREATED"},
 		"runs":      {"RUN"},
-		"backups":   {"SCHEDULE", "RESTORABLE", "REGION", "LAST SEEN"},
+		"backups":   {"SCHEDULE", "RESTORABLE", "HELD", "REGION", "LAST SEEN"},
 		"restores":  {"REGION"},
 		"activity":  {"KIND"},
 	}
@@ -46,7 +46,7 @@ func TestViews_ColumnsOfTheDesign(t *testing.T) {
 func TestColumns_ExtraHideFromTheRight(t *testing.T) {
 	m, _ := startSized(t, "shop", 200, 30)
 	goTo(m, "backups")
-	for _, title := range []string{"RESOURCE", "TYPE", "CONNECTION", "STATUS", "CREATED", "SCHEDULE", "RESTORABLE", "REGION", "LAST SEEN"} {
+	for _, title := range []string{"RESOURCE", "TYPE", "CONNECTION", "STATUS", "CREATED", "SCHEDULE", "RESTORABLE", "HELD", "REGION", "LAST SEEN"} {
 		require.Contains(t, frame(m), title)
 	}
 

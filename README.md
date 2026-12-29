@@ -68,7 +68,7 @@ Every read is a `list` or a `get`:
 | `connection list`, `connection get <id>` | `--provider-kind`, `--status` |
 | `resource list`, `resource get <id>` | `--provider-kind`, `--connection-id`, `--resource-type`, `--region`, `--provider-region`, `--tag`, `--has-backup-by-schedule-id`, `--status` |
 | `schedule list`, `schedule get <id>`, `schedule history <id>` | `--status` |
-| `backup list`, `backup get <id>` | `--schedule-id`, `--resource-id`, `--connection-id`, `--run-id`, `--backup-type`, `--status` |
+| `backup list`, `backup get <id>` | `--schedule-id`, `--resource-id`, `--connection-id`, `--run-id`, `--backup-type`, `--status`, `--held` |
 | `restore list`, `restore get <id>` | `--backup-id`, `--restored-resource-id`, `--original-resource-id`, `--status` |
 | `copy list <backup-id>` | |
 | `notification list` | |
@@ -84,14 +84,13 @@ and are shown whole.
 
 ## The app
 
-`trustattic` without a command opens the app on the Home of your project: one row for each section, with its state and what is in it, and one line that says whether the project is protected. It looks like k9s: a header with the keys that work now, a bar with the sections, a framed table, and breadcrumbs.
+`trustattic` without a command opens the app on the Home of your project: one row for each section, with its state and what is in it, and one line that says whether the project is protected. It looks like k9s: a header with the keys that work now, a framed table, and breadcrumbs.
 
 | Key | Does |
 |---|---|
 | `Enter` | opens the details of the row; on Home it opens the section |
 | `Esc`, `q` | goes back to the screen before; `:q` and `ctrl+c` quit |
-| `Tab`, `Shift-Tab`, left and right | the next or the previous section |
-| `:` | goes to a screen: `:resources`, or `:backups shop-dev` for another project; `Tab` completes |
+| `:` | goes to a screen: `:resources`, or `:backups shop-dev` for another project. The names are shown and narrow as you type; `Enter` opens the completed one, `Tab` completes it to type on |
 | `1` to `9` | switches to the numbered project |
 | `R`, `B`, `T`, `H`, `P` | the resources, backups, restores, run history or copies of the row |
 | `f` | filters by type, connection, region, tag or status, picked from lists |
@@ -102,7 +101,7 @@ and are shown whole.
 
 A schedule is made in a form: the resources by filters (Smart Select), by picking them, or all of the project; hourly, daily, weekly, monthly or a cron expression, with the next runs in UTC; and how long backups are kept. The form counts the resources the filters match while you pick.
 
-A details page shows the item in words, with its links marked `›`: up and down move over them and `Enter` opens one. The page of a resource lists its latest backups. After an action the message line offers `v` to open what comes next, such as the history of a schedule you ran.
+A details page shows the item in words, with its links marked `›`: up and down move over them and `Enter` opens one. The page of a resource lists its latest backups, and the page of a keyless connection whose role AWS refuses shows how to fix the role. In read-only mode the keys that change something are greyed out. After an action the message line offers `v` to open what comes next, such as the history of a schedule you ran.
 
 ## Schedules
 
@@ -132,6 +131,8 @@ Actions on what exists:
 | `schedule resume <id>` | no |
 | `backup restore <id> [--advanced field=value]` | yes |
 | `backup copy <id> --bucket <name>` | yes: it writes the backup to a bucket of yours and costs money |
+| `backup hold <id> [--reason]` | no; on a held backup it changes the reason |
+| `backup release <id>` | yes: retention may delete the backup from its next run |
 | `member remove <account-id>` | yes: type the name |
 | `member leave` | yes |
 | `token revoke <id>` | yes: type the name |
@@ -153,6 +154,7 @@ In the app, `n` makes a new item (on the members screen it invites), `e` edits t
 An action that asks needs `--yes`, or an answer at a terminal; without either it exits with `2`.
 `--readonly` (or `TRUSTATTIC_READONLY=1`; any value that is not clearly off, such as `0` or `false`, turns it on) stops every change before a request is sent. `connection check` still runs: it reads the credentials and changes nothing you configured.
 A write that times out says the result is unknown: look at the list before you try again.
+A held backup is not deleted by retention until it is released; it can still be deleted in the cloud account. In the app, `h` on a backup holds or releases it, and `f` lists the held ones.
 In the app, `c` on a backup asks for the bucket, warns about the cost and asks yes or no; `:copies` lists the copies of the backup named with `/backup_id=<id>`, and `:notifications` lists the project's problems, where Enter opens the screen of what a notification is about.
 `trustattic overview` and the line at the top of the app's Home say whether the project is protected: a connection works, a schedule is enabled and reaches its connections, and no backup failed in the last 24 hours. They also show the open notifications, which do not decide it.
 In the app, `Space` selects rows and an action then works on all of them: it asks you to type their number, runs four at a time, does not stop at an error, and ends with a list of what worked and what failed. `Esc` clears the selection.

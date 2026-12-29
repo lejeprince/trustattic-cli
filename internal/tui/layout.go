@@ -13,21 +13,20 @@ import (
 )
 
 // layout is how many lines each part of the screen gets; body is the lines inside the table's frame.
-type layout struct{ header, prompt, tabs, body int }
+type layout struct{ header, prompt, body int }
 
 // layout gives the header six lines, or one on a small terminal; the frame, the breadcrumbs and the message line are always there.
 func (m *Model) layout() layout {
 	l := layout{header: 6}
-	if m.compact || m.width < 80 || m.height < 20 {
+	// A link in full needs the lines of the header on a common terminal.
+	long := m.form != nil && m.form.about.Link != "" && m.height < 30
+	if m.compact || long || m.width < 80 || m.height < 20 {
 		l.header = 1
 	}
 	if m.promptKind != 0 {
-		l.prompt = 3
+		l.prompt = len(m.promptLines()) + 2
 	}
-	if m.tabs() != nil && m.height >= 12 {
-		l.tabs = 1
-	}
-	l.body = max(1, m.height-l.header-l.prompt-l.tabs-4)
+	l.body = max(1, m.height-l.header-l.prompt-4)
 	return l
 }
 
@@ -52,6 +51,10 @@ func boxed(title string, lines []string, width, height int) []string {
 	left := (inner - ansi.StringWidth(title)) / 2
 	out := []string{"┌" + strings.Repeat("─", left) + title + strings.Repeat("─", inner-left-ansi.StringWidth(title)) + "┐"}
 	for i := range max(0, height-2) {
+		if line, ok := strings.CutPrefix(at(lines, i), bare); ok {
+			out = append(out, strings.TrimRight(line, " "))
+			continue
+		}
 		out = append(out, "│"+fit(at(lines, i), inner)+"│")
 	}
 	return append(out, "└"+strings.Repeat("─", inner)+"┘")
@@ -191,14 +194,17 @@ func (m *Model) messageLine() string {
 	return ""
 }
 
-// canAdd tells whether n adds an item on this screen and the person may use it.
-func (m *Model) canAdd() bool {
+// canAdd tells whether n adds an item on this screen now.
+func (m *Model) canAdd() bool { return !cli.ReadOnly() && m.mayAdd() }
+
+// mayAdd tells whether n adds an item on this screen and the person has the permission.
+func (m *Model) mayAdd() bool {
 	v := m.screen.view
 	if v.Form != nil {
-		return !cli.ReadOnly() && m.permitted(v.Form.Create)
+		return m.permitted(v.Form.Create)
 	}
 	return slices.ContainsFunc(v.Actions, func(ra RowAction) bool {
-		return ra.Key == "n" && ra.Create && (!ra.Changes || !cli.ReadOnly()) && m.offered(ra)
+		return ra.Key == "n" && ra.Create && m.offered(ra)
 	})
 }
 
@@ -242,10 +248,7 @@ func (m *Model) frame() string {
 	l := m.layout()
 	lines := m.headerLines(l.header)
 	if l.prompt > 0 {
-		lines = append(lines, boxed("", []string{m.input.View()}, m.width, l.prompt)...)
-	}
-	if l.tabs > 0 {
-		lines = append(lines, m.tabLine())
+		lines = append(lines, boxed("", m.promptLines(), m.width, l.prompt)...)
 	}
 	table := boxed(m.tableTitle(), m.bodyLines(l), m.width, l.body+2)
 	if box := m.dialog(); box != nil && m.mode != modeText && !m.screen.panel {
