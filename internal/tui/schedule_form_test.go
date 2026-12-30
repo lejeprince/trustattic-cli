@@ -202,8 +202,12 @@ func TestBackupPairs_AnExportKeepsItsOwnTypes(t *testing.T) {
 	types, err := readTypes(t.Context(), api)
 	require.NoError(t, err)
 	one := `"backup":{"backup_type":[{"resource_type":"database","backup_type":"db_snapshot"}]}`
-	require.Nil(t, backupPairs(types, row(t, `{"settings":{`+one+`,"transfer":{"database_dump":{}}}}`)))
-	require.Equal(t, []string{"database=db_snapshot", "compute_instance=image", "disk=snapshot"}, backupPairs(types, row(t, `{"settings":{`+one+`}}`)))
+	pairs, err := backupPairs(types, row(t, `{"settings":{`+one+`,"transfer":{"database_dump":{"object_storage":{"bucket":"b"}}}}}`), transfer{bucket: "b"}, nil)
+	require.NoError(t, err)
+	require.Nil(t, pairs)
+	pairs, err = backupPairs(types, row(t, `{"settings":{`+one+`}}`), transfer{}, nil)
+	require.NoError(t, err)
+	require.Equal(t, []string{"database=db_snapshot", "compute_instance=image", "disk=snapshot"}, pairs)
 }
 
 func TestScheduleForm_StartsFromTheSelectedResources(t *testing.T) {

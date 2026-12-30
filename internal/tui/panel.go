@@ -245,6 +245,7 @@ func (m *Model) resourcePage(r Row) page {
 	p.add("Connection", connection, link)
 	p.add("Region", text(r["region"]), nil)
 	p.add("Provider Region", text(r["provider_region"]), nil)
+	p.add("Zones", strings.Join(texts(r["provider_zones"]), ", "), nil)
 	p.add("Created at", local(r["created_at"]), nil)
 	p.add("Last seen", local(r["last_seen_at"]), nil)
 	p.add("Missing since", local(r["missing_since"]), nil)
@@ -290,7 +291,7 @@ func (m *Model) resourcePage(r Row) page {
 	return p
 }
 
-// resourceDetails are the rows of the details of a database or a compute instance.
+// resourceDetails are the rows of the details of a database, a compute instance, a disk or a bucket.
 func resourceDetails(d map[string]any) page {
 	var p page
 	if text(d["engine"]) != "" {
@@ -324,7 +325,35 @@ func resourceDetails(d map[string]any) page {
 	p.add("Instance Type", text(d["instance_type"]), nil)
 	p.add("Architecture", text(d["architecture"]), nil)
 	p.add("Instance State", text(d["instance_state"]), nil)
+	if _, disk := d["volume_type"]; disk {
+		// The API sends 0 for what does not apply to the disk.
+		amount := func(key, unit string) string {
+			if n, _ := d[key].(float64); n > 0 {
+				return strconv.Itoa(int(n)) + unit
+			}
+			return ""
+		}
+		p.add("Size", amount("size_gb", " GB"), nil)
+		p.add("Volume Type", text(d["volume_type"]), nil)
+		p.add("IOPS", amount("iops", ""), nil)
+		p.add("Throughput", amount("throughput_mibps", " MiB/s"), nil)
+		p.add("Encrypted", either(d["encrypted"], "Yes", "No"), nil)
+		p.add("KMS Key", text(d["kms_key_id"]), &stop{copy: text(d["kms_key_id"])})
+		p.add("Attached to", cmp.Or(strings.Join(texts(d["attached_to"]), ", "), "Nothing"), nil)
+	}
+	if _, bucket := d["versioning"]; bucket {
+		p.add("Versioning", either(d["versioning"], "On", "Off"), nil)
+		p.add("Public Access", either(d["public_access"], "Not blocked", "Blocked or not known"), nil)
+	}
 	return p
+}
+
+// either is yes when v is true, else no.
+func either(v any, yes, no string) string {
+	if v == true {
+		return yes
+	}
+	return no
 }
 
 func (m *Model) schedulePage(r Row) page {
@@ -412,6 +441,12 @@ func (m *Model) schedulePage(r Row) page {
 	p.add("Days", text(retention["days"]), nil)
 	p.add("Amount", text(retention["amount"]), nil)
 
+	if to := transferOf(r); to != (transfer{}) {
+		p.section("Copies")
+		p.add("Copied to region", to.region, nil)
+		p.add("Vault", to.vault, &stop{copy: to.vault})
+		p.add("Database dumps to", to.bucket, nil)
+	}
 	return p
 }
 
@@ -491,6 +526,23 @@ func backupIDLabel(backupType string) string {
 	return "Provider ID"
 }
 
+// lockWords is what the lock of a vault allows; empty when it is not locked.
+func lockWords(lock map[string]any) string {
+	if lock["locked"] != true {
+		return ""
+	}
+	least, most := text(lock["min_retention_days"]), text(lock["max_retention_days"])
+	switch {
+	case least != "" && most != "":
+		return "vault locked, keeps backups " + least + " to " + most + " days"
+	case least != "":
+		return "vault locked, keeps backups at least " + least + " days"
+	case most != "":
+		return "vault locked, keeps backups at most " + most + " days"
+	}
+	return "vault locked"
+}
+
 func (m *Model) backupPage(r Row) page {
 	var p page
 	id, status := text(r["id"]), text(r["status"])
@@ -534,6 +586,17 @@ func (m *Model) backupPage(r Row) page {
 	p.add("Region", text(r["provider_region"]), nil)
 	connection, link := m.ref("connections", text(r["connection_id"]))
 	p.add("Connection", connection, link)
+	if source := text(r["source_backup_id"]); source != "" {
+		p.add("Copied from", source, &stop{item: &itemRef{view: "backups", id: source}})
+	}
+	if copies, _ := r["copies"].([]any); len(copies) > 0 {
+		p.section("Copies in other regions")
+		for _, c := range copies {
+			one := asMap(c)
+			parts := slices.DeleteFunc([]string{statusWord("backups", text(one["status"])), text(one["reason"]), lockWords(asMap(one["lock"]))}, func(s string) bool { return s == "" })
+			p.add(text(one["destination_region"]), strings.Join(parts, " · "), nil)
+		}
+	}
 
 	if text(r["schedule_id"]) != "" || text(r["run_id"]) != "" {
 		p.section("Schedule")

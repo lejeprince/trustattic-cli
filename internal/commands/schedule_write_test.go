@@ -234,3 +234,51 @@ func TestScheduleUpdate_NothingToChangeIsAUsageError(t *testing.T) {
 	require.Contains(t, err.Error(), "nothing to change")
 	require.Empty(t, *calls)
 }
+
+func TestScheduleCreate_CopyAndExport(t *testing.T) {
+	calls := writable(t, createRoute)
+	_, err := execute(t, "schedule", "create", "--project", "acme", "--yes", "--tag", "a", "--copy-region", "eu-central-1", "--export-bucket", "dumps")
+	require.NoError(t, err)
+	require.JSONEq(t, `{"selector":{"tags":["a"]},"settings":{"transfer":{"region":"eu-central-1","database_dump":{"object_storage":{"bucket":"dumps"}}}}}`, changes(*calls)[0].Body)
+
+	calls = writable(t, createRoute)
+	_, err = execute(t, "schedule", "create", "--project", "acme", "--yes", "--tag", "a", "--copy-region", "", "--export-bucket", "")
+	require.NoError(t, err)
+	require.JSONEq(t, `{"selector":{"tags":["a"]}}`, changes(*calls)[0].Body, "a new schedule has nothing to remove")
+}
+
+func TestScheduleCreate_ConfirmationNamesTheCopy(t *testing.T) {
+	writable(t, createRoute)
+	_, errOut, err := run(t, context.Background(), strings.NewReader("y\n"), "schedule", "create", "--project", "acme", "--tag", "a", "--copy-region", "eu-central-1", "--export-bucket", "dumps")
+	require.NoError(t, err)
+	require.Contains(t, errOut, "copied to eu-central-1")
+	require.Contains(t, errOut, "exported to the bucket dumps")
+	require.Contains(t, errOut, "costs money")
+}
+
+func TestScheduleUpdate_CopyAndExportAreRemovedByAnEmptyValue(t *testing.T) {
+	doc := strings.Replace(scheduleDoc, `"settings":{`, `"settings":{"transfer":{"region":"eu-central-1","vault":"v","database_dump":{"object_storage":{"bucket":"dumps"}}},`, 1)
+	require.NotEqual(t, scheduleDoc, doc)
+
+	calls := writable(t, updateRoutes(doc))
+	_, err := execute(t, "schedule", "update", id1, "--project", "acme", "--yes", "--copy-region", "")
+	require.NoError(t, err)
+	body := changes(*calls)[0].Body
+	require.Contains(t, body, `"transfer":{"database_dump":{"object_storage":{"bucket":"dumps"}}}`, "the vault goes with the region it needs, the export stays")
+
+	calls = writable(t, updateRoutes(doc))
+	_, err = execute(t, "schedule", "update", id1, "--project", "acme", "--yes", "--export-bucket", "", "--copy-region", "eu-west-3")
+	require.NoError(t, err)
+	body = changes(*calls)[0].Body
+	require.Contains(t, body, `"region":"eu-west-3"`)
+	require.Contains(t, body, `"vault":"v"`)
+	require.NotContains(t, body, "database_dump")
+}
+
+func TestScheduleWrites_CopyFlagsDoNotGoWithAFile(t *testing.T) {
+	calls := writable(t, createRoute)
+	_, err := execute(t, "schedule", "create", "--project", "acme", "--yes", "--file", "x.json", "--copy-region", "eu-central-1")
+	require.Equal(t, 2, cli.ExitCode(err))
+	require.Contains(t, err.Error(), "--copy-region")
+	require.Empty(t, *calls)
+}

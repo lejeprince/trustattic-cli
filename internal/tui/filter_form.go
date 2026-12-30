@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/trustattic/trustattic-cli/internal/action"
 	"github.com/trustattic/trustattic-cli/internal/client"
 )
 
@@ -18,6 +19,8 @@ type Pick struct {
 	Statuses []string
 	// Single is set where the API takes one value.
 	Single bool
+	// Date is set for a date the person types.
+	Date bool
 }
 
 // openFilter opens the filter form of the screen, with the filters that are on.
@@ -50,8 +53,17 @@ func filterSteps(ctx context.Context, api client.ClientWithResponsesInterface, p
 		return nil, err
 	}
 
-	step := Step{Title: "Filters"}
+	step := Step{Title: "Filters", Refuse: wrongOrder}
 	for _, p := range view.Picks {
+		if p.Date {
+			step.Fields = append(step.Fields, Field{Key: p.Key, Prompt: p.Title, Help: dateHelp, Initial: on[p.Key], Refuse: func(answer string) string {
+				if _, err := action.ParseMoment(answer, false); err != nil {
+					return err.Error()
+				}
+				return ""
+			}})
+			continue
+		}
 		choices := c.choices(p.From)
 		if p.Statuses != nil {
 			choices = nil
@@ -72,6 +84,18 @@ func filterSteps(ctx context.Context, api client.ClientWithResponsesInterface, p
 		step.Fields = append(step.Fields, field)
 	}
 	return []Step{step}, nil
+}
+
+const dateHelp = "Such as 2026-12-31 or 2026-12-31 14:30, in your time; empty for any"
+
+// wrongOrder is why the dates of a filter match nothing.
+func wrongOrder(a Answers) string {
+	from, noFrom := action.ParseMoment(a.one("from"), false)
+	to, noTo := action.ParseMoment(a.one("to"), true)
+	if noFrom == nil && noTo == nil && to.Before(from) {
+		return "the end is before the start"
+	}
+	return ""
 }
 
 // applyFilters narrows the table to what was picked.

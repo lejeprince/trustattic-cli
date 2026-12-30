@@ -270,7 +270,7 @@ const scheduleLong = `A schedule is a selector (which resources), a frequency in
 Backup types are resource_type=backup_type, as the API names them. --file takes a full or partial schedule as JSON or YAML, or - for standard input, and replaces all other flags.`
 
 // scheduleFieldFlags are the flags that make the fields of a schedule; --file excludes them all.
-var scheduleFieldFlags = []string{"name", "cron", "preset", "connection", "region", "provider-region", "resource-type", "tag", "resource-id", "all-resources", "backup-type", "retention-days", "retention-amount"}
+var scheduleFieldFlags = []string{"name", "cron", "preset", "connection", "region", "provider-region", "resource-type", "tag", "resource-id", "all-resources", "backup-type", "retention-days", "retention-amount", "copy-region", "export-bucket"}
 
 // scheduleFlags are the flags of `schedule create` and `schedule update`.
 type scheduleFlags struct {
@@ -286,6 +286,8 @@ type scheduleFlags struct {
 	backupTypes        []string
 	retentionDays      int
 	retentionAmount    int
+	copyRegion         string
+	exportBucket       string
 	yes                bool
 }
 
@@ -305,6 +307,12 @@ func (f *scheduleFlags) add(cmd *cobra.Command, verb string) {
 	flags.StringSliceVar(&f.backupTypes, "backup-type", nil, "resource_type=backup_type to make (repeatable)")
 	flags.IntVar(&f.retentionDays, "retention-days", 0, "delete backups older than this many days")
 	flags.IntVar(&f.retentionAmount, "retention-amount", 0, "keep at most this many of the newest backups")
+	remove := ""
+	if verb == "update" {
+		remove = `; "" removes it`
+	}
+	flags.StringVar(&f.copyRegion, "copy-region", "", "copy each backup to this provider region, such as eu-central-1"+remove)
+	flags.StringVar(&f.exportBucket, "export-bucket", "", "export each database snapshot to this bucket; needs every backup type to be DATABASE_SNAPSHOT"+remove)
 	flags.BoolVar(&f.yes, "yes", false, verb+" without asking")
 }
 
@@ -356,6 +364,14 @@ func (f *scheduleFlags) body(cmd *cobra.Command) (action.ScheduleFields, []byte,
 	if cmd.Flags().Changed("retention-amount") {
 		fields.RetentionAmount = &f.retentionAmount
 	}
+	// An empty value removes the setting, and a new schedule has none.
+	updating := cmd.Name() == "update"
+	if cmd.Flags().Changed("copy-region") && (f.copyRegion != "" || updating) {
+		fields.CopyRegion = &f.copyRegion
+	}
+	if cmd.Flags().Changed("export-bucket") && (f.exportBucket != "" || updating) {
+		fields.ExportBucket = &f.exportBucket
+	}
 	patch, err := fields.Patch()
 	return fields, patch, err
 }
@@ -364,6 +380,12 @@ func (f *scheduleFlags) body(cmd *cobra.Command) (action.ScheduleFields, []byte,
 func scheduleQuestion(question string, fields action.ScheduleFields) (string, error) {
 	if fields.WholeProject {
 		question += " This backs up every resource of the project, and each one added later."
+	}
+	if fields.CopyRegion != nil && *fields.CopyRegion != "" {
+		question += " Each backup is copied to " + *fields.CopyRegion + ", which costs money."
+	}
+	if fields.ExportBucket != nil && *fields.ExportBucket != "" {
+		question += " Each database snapshot is exported to the bucket " + *fields.ExportBucket + ", which costs money."
 	}
 	if fields.Frequency != "" {
 		runs, err := action.NextRuns(action.CronOf(fields.Frequency), time.Now().UTC(), 3)

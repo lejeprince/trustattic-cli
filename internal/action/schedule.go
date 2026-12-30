@@ -43,6 +43,8 @@ type ScheduleFields struct {
 	RetentionDays, RetentionAmount *int
 	// KeepForever removes the retention, and NoAmount its cap: the edit of a schedule that has them.
 	KeepForever, NoAmount bool
+	// CopyRegion is the provider region each backup is copied to, and ExportBucket the bucket that receives database dumps; nil leaves them as they are, empty removes them.
+	CopyRegion, ExportBucket *string
 }
 
 // CronOf is the cron expression of a preset; anything else is returned as it is.
@@ -167,8 +169,27 @@ func (f ScheduleFields) Patch() ([]byte, error) {
 	} else if len(retention) > 0 {
 		backup["retention"] = retention
 	}
+	transfer := map[string]any{}
+	if f.CopyRegion != nil && *f.CopyRegion != "" {
+		transfer["region"] = *f.CopyRegion
+	} else if f.CopyRegion != nil {
+		// A vault needs a region.
+		transfer["region"], transfer["vault"] = nil, nil
+	}
+	if f.ExportBucket != nil && *f.ExportBucket != "" {
+		transfer["database_dump"] = map[string]any{"object_storage": map[string]any{"bucket": *f.ExportBucket}}
+	} else if f.ExportBucket != nil {
+		transfer["database_dump"] = nil
+	}
+	settings := map[string]any{}
 	if len(backup) > 0 {
-		patch["settings"] = map[string]any{"backup": backup}
+		settings["backup"] = backup
+	}
+	if len(transfer) > 0 {
+		settings["transfer"] = transfer
+	}
+	if len(settings) > 0 {
+		patch["settings"] = settings
 	}
 
 	body, err := json.Marshal(patch)

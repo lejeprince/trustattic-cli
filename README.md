@@ -93,15 +93,15 @@ and are shown whole.
 | `:` | goes to a screen: `:resources`, or `:backups shop-dev` for another project. The names are shown and narrow as you type; `Enter` opens the completed one, `Tab` completes it to type on |
 | `1` to `9` | switches to the numbered project |
 | `R`, `B`, `T`, `H`, `P` | the resources, backups, restores, run history or copies of the row |
-| `f` | filters by type, connection, region, tag or status, picked from lists |
+| `f` | filters by type, connection, region, tag or status, picked from lists; activity also by date |
 | `/` | searches the loaded rows; `/connection=prod-aws` filters by a name |
 | `n`, `e` | a new item, or an edit of the row; on resources `n` makes a schedule of the selected ones |
 | `E` | edits a schedule as YAML in `$EDITOR` |
 | `?` | every other key |
 
-A schedule is made in a form: the resources by filters (Smart Select), by picking them, or all of the project; hourly, daily, weekly, monthly or a cron expression, with the next runs in UTC; and how long backups are kept. The form counts the resources the filters match while you pick.
+A schedule is made in a form: the resources by filters (Smart Select), by picking them, or all of the project; hourly, daily, weekly, monthly or a cron expression, with the next runs in UTC; how long backups are kept; and, where the connections can do it, a region that receives a copy of each backup and a bucket that receives database dumps. The form counts the resources the filters match while you pick.
 
-A details page shows the item in words, with its links marked `›`: up and down move over them and `Enter` opens one. The page of a resource lists its latest backups, and the page of a keyless connection whose role AWS refuses shows how to fix the role. In read-only mode the keys that change something are greyed out. After an action the message line offers `v` to open what comes next, such as the history of a schedule you ran.
+A details page shows the item in words, with its links marked `›`: up and down move over them and `Enter` opens one. The page of a resource lists its latest backups, with its zones and the details of a disk or a bucket; the page of a schedule shows where it copies, the page of a backup the state of its copies in other regions, and the page of a keyless connection whose role AWS refuses shows how to fix the role. In read-only mode the keys that change something are greyed out. After an action the message line offers `v` to open what comes next, such as the history of a schedule you ran.
 
 ## Schedules
 
@@ -111,9 +111,10 @@ trustattic schedule create --name nightly --preset daily --tag env:prod \
 trustattic schedule create --all-resources --preset weekly --backup-type disk=snapshot --yes
 trustattic schedule update <id> --region europe-west --retention-days 60
 trustattic schedule update <id> --file patch.yaml
+trustattic schedule update <id> --copy-region eu-central-1
 ```
 
-Resources are chosen with `--connection`, `--region`, `--provider-region`, `--resource-type`, `--tag` and `--resource-id`, each repeatable. A schedule that chooses nothing is refused: `--all-resources` says that it is meant to back up the whole project, and asks first. The frequency is `--preset hourly|daily|weekly|monthly` or `--cron`, in UTC, and the question shows the next three runs. `--file` (a path, or `-`) takes JSON or YAML in place of the flags; on `update` it is a merge patch, so what it leaves out stays and `null` removes a field. An update sends back every field the CLI does not know, and a paused schedule is not edited: `trustattic schedule resume <id>` first. In the app, `n` makes a schedule, `e` edits it in the same form, and `E` opens it as YAML in `$EDITOR`: that shows the difference, asks, reads the schedule again, and sends nothing when it changed in the meantime.
+Resources are chosen with `--connection`, `--region`, `--provider-region`, `--resource-type`, `--tag` and `--resource-id`, each repeatable. A schedule that chooses nothing is refused: `--all-resources` says that it is meant to back up the whole project, and asks first. The frequency is `--preset hourly|daily|weekly|monthly` or `--cron`, in UTC, and the question shows the next three runs. `--copy-region` copies each backup to another region of the provider and `--export-bucket` exports each database snapshot to a bucket; both cost money, and on `update` an empty value (`--copy-region ""`) removes them. A schedule that copies takes only backup types that can be copied, and one that exports only `DATABASE_SNAPSHOT`: give them with `--backup-type`; the form in the app picks them for you. `--file` (a path, or `-`) takes JSON or YAML in place of the flags; on `update` it is a merge patch, so what it leaves out stays and `null` removes a field. An update sends back every field the CLI does not know, and a paused schedule is not edited: `trustattic schedule resume <id>` first. In the app, `n` makes a schedule, `e` edits it in the same form, and `E` opens it as YAML in `$EDITOR`: that shows the difference, asks, reads the schedule again, and sends nothing when it changed in the meantime.
 
 `-o table|json|yaml` picks the output: a table on a terminal, JSON when piped.
 In a table, control characters from the API are removed; JSON and YAML keep the
