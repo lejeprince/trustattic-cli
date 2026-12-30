@@ -28,7 +28,7 @@ commit() { git commit -q --allow-empty -m "$1"; }
 commit one
 assert_next "the first release" "v0.1.0" minor
 git tag v1.9.3
-assert_next "a commit that is released already" "" minor
+assert_next "a commit that has its tag, to finish its release" "v1.9.3" minor
 commit two
 assert_next "minor" "v1.10.0" minor
 assert_next "patch" "v1.9.4" patch
@@ -41,6 +41,6 @@ assert_next "versions are numbers, not text" "v1.11.0" minor
 assert_next "an unknown step" "error" major
 git tag v1.11.0
 git checkout -q HEAD~1
-assert_next "a commit older than the last release" "" minor
+assert_next "a commit with a tag, older than the last release" "" minor
 
 exit "$fail"

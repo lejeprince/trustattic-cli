@@ -101,3 +101,5 @@ release:
   # ever points at the most recent non-prerelease. Without this, a tag like
   # v0.2.0-rc1 would become "latest" for every curl|bash user.
   prerelease: auto
+  # A rerun of a release that failed halfway uploads its files again.
+  replace_existing_artifacts: true

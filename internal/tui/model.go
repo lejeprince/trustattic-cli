@@ -18,7 +18,6 @@ import (
 	"github.com/trustattic/trustattic-cli/internal/action"
 	"github.com/trustattic/trustattic-cli/internal/cli"
 	"github.com/trustattic/trustattic-cli/internal/client"
-	"github.com/trustattic/trustattic-cli/internal/update"
 	"gopkg.in/yaml.v3"
 )
 
@@ -388,7 +387,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.input.SetWidth(max(1, msg.Width-8))
 	case updateMsg:
 		if m.newer = string(msg); m.newer != "" && m.message == "" {
-			m.message = update.Notice(m.newer)
+			// The command that updates is too long for the footer; it is printed after the app ends.
+			m.message = "trustattic " + clean(m.newer) + " is available. Quit to see how to update"
 		}
 	case headerMsg:
 		if msg.project == m.project {
