@@ -660,12 +660,25 @@ func activityView(api client.ClientWithResponsesInterface) View {
 			{Title: "KIND", Key: "kind", NoSort: true, Extra: true},
 		},
 		Joins:   []Join{{Kind: "members", Key: "account_id"}},
-		Filters: []string{"account_id", "token_id", "action", "kind"},
+		Filters: []string{"account_id", "token_id", "action", "kind", "from", "to"},
 		Picks: []Pick{
 			{Key: "account_id", Title: "Account", From: "members"},
 			{Key: "kind", Title: "Kind", Statuses: []string{"read", "write"}, Single: true},
+			{Key: "from", Title: "From", Date: true},
+			{Key: "to", Title: "To", Date: true},
 		},
 		Fetch: inProject(func(ctx context.Context, q Query) (Page, error) {
+			var params client.ActivityLogGetParams
+			for key, param := range map[string]**time.Time{"from": &params.OccurredFrom, "to": &params.OccurredTo} {
+				if q.Filters[key] == "" {
+					continue
+				}
+				at, err := action.ParseMoment(q.Filters[key], key == "to")
+				if err != nil {
+					return Page{}, fmt.Errorf("%s: %w", key, err)
+				}
+				*param = &at
+			}
 			resp, err := api.ProjectSlugGetWithResponse(ctx, q.Project, &client.ProjectSlugGetParams{})
 			if err != nil {
 				return Page{}, fmt.Errorf("read project: %w", err)
@@ -680,8 +693,10 @@ func activityView(api client.ClientWithResponsesInterface) View {
 			if filters == nil {
 				filters = map[string]string{}
 			}
+			delete(filters, "from")
+			delete(filters, "to")
 			filters["project_id"] = resp.JSON200.Id.String()
-			return listPage(ctx, q, action.ActivityFetch(api, client.ActivityLogGetParams{}, withFilters(filters)))
+			return listPage(ctx, q, action.ActivityFetch(api, params, withFilters(filters)))
 		}),
 	}
 }

@@ -30,6 +30,7 @@ const (
 	pageResources = "Resources"
 	pageTime      = "Time"
 	pageRetention = "Retention"
+	pageCopies    = "Copies"
 )
 
 func scheduleForm(api client.ClientWithResponsesInterface) *Form {
@@ -175,7 +176,7 @@ func scheduleSteps(r Row, seeds []Row, c *catalog) []Step {
 		modes = slices.Delete(modes, 1, 2)
 	}
 
-	return []Step{
+	steps := []Step{
 		{Title: "Name", Fields: []Field{
 			{Key: "name", Prompt: "Name", Required: true, Initial: []string{text(r["name"])}},
 			{Key: "mode", Prompt: "What to back up", Choices: modes, Initial: []string{mode}},
@@ -223,6 +224,10 @@ func scheduleSteps(r Row, seeds []Row, c *catalog) []Step {
 			{Key: "amount", Prompt: "Keep at most this many backups (optional)", Help: "Older ones are deleted first", Initial: []string{keepAmount}, Refuse: number},
 		}},
 	}
+	if copies := copyFields(r, c); len(copies) > 0 {
+		steps = append(steps, Step{Title: pageCopies, Fields: copies})
+	}
+	return steps
 }
 
 // smartFields are the filters of a smart selection.
@@ -289,6 +294,8 @@ func scheduleAbout(api client.ClientWithResponsesInterface, a Answers, title str
 		return title + strconv.Itoa(n), func(context.Context, string) About {
 			return About{Text: bold.Render(plural(n, "resource") + " selected")}
 		}
+	case pageCopies:
+		return copiesAbout(api, a)
 	case pageTime, pageRetention:
 		cron := scheduleCron(a)
 		return title + cron, func(context.Context, string) About {
@@ -317,32 +324,6 @@ func matches(page Page) string {
 	out := bold.Render(strconv.Itoa(page.Total)+" resources match") + ": " + strings.Join(names, ", ")
 	if more := page.Total - len(names); more > 0 {
 		out += fmt.Sprintf(" +%d more", more)
-	}
-	return out
-}
-
-// backupPairs are the backup types a schedule is sent with, as the web form does it: those it has, and the first type of every other resource type.
-func backupPairs(types client.ExternalTypes, r Row) []string {
-	backup := asMap(asMap(r["settings"])["backup"])
-	saved, _ := backup["backup_type"].([]any)
-	// A schedule that exports its snapshots takes no other backup type.
-	if transfer := asMap(asMap(r["settings"])["transfer"]); len(transfer) > 0 && len(saved) > 0 {
-		return nil
-	}
-	has := map[string]bool{}
-	var out []string
-	for _, item := range saved {
-		one := asMap(item)
-		has[text(one["resource_type"])] = true
-		out = append(out, text(one["resource_type"])+"="+text(one["backup_type"]))
-	}
-	for _, one := range types.BackupType {
-		if !has[one.ResourceType] && len(one.BackupType) > 0 {
-			out = append(out, one.ResourceType+"="+one.BackupType[0])
-		}
-	}
-	if len(out) == len(saved) {
-		return nil
 	}
 	return out
 }
@@ -379,7 +360,24 @@ func saveSchedule(ctx context.Context, api client.ClientWithResponsesInterface, 
 		}
 	}
 	fields.Name, fields.Frequency = a.one("name"), scheduleCron(a)
-	fields.BackupTypes = backupPairs(types, r)
+	had, to := transferOf(r), transfer{region: a.one("copy_region"), bucket: a.one("export_bucket")}
+	if to.region != had.region {
+		fields.CopyRegion = &to.region
+	}
+	if to.bucket != had.bucket {
+		fields.ExportBucket = &to.bucket
+	}
+	var sources []Row
+	if to.region != "" {
+		all, err := readRows(ctx, listFetch(api, project, "connections"))
+		if err != nil {
+			return Result{}, fmt.Errorf("read connections: %w", err)
+		}
+		sources = copySources(all, a)
+	}
+	if fields.BackupTypes, err = backupPairs(types, r, to, sources); err != nil {
+		return Result{}, err
+	}
 	if fields.RetentionDays, err = optionalInt(a.one("days")); err != nil {
 		return Result{}, fmt.Errorf("retention days: %w", err)
 	}
