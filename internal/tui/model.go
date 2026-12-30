@@ -18,6 +18,7 @@ import (
 	"github.com/trustattic/trustattic-cli/internal/action"
 	"github.com/trustattic/trustattic-cli/internal/cli"
 	"github.com/trustattic/trustattic-cli/internal/client"
+	"github.com/trustattic/trustattic-cli/internal/update"
 	"gopkg.in/yaml.v3"
 )
 
@@ -211,7 +212,13 @@ type Model struct {
 	// compact is set when Ctrl-E asked for the one-line header.
 	compact bool
 	version string
+	// newer is a later version that is out, and findNewer looks for it; nil in a test.
+	newer     string
+	findNewer func(ctx context.Context) string
 }
+
+// updateMsg is the newer version that is out; empty when there is none.
+type updateMsg string
 
 // New builds the app; the first view is where it starts, project is the slug of the current project or empty.
 func New(api client.ClientWithResponsesInterface, project string, views ...View) *Model {
@@ -233,7 +240,11 @@ func New(api client.ClientWithResponsesInterface, project string, views ...View)
 }
 
 func (m *Model) Init() tea.Cmd {
-	return tea.Batch(m.loadHeader(), m.fetch(false), tick())
+	cmds := []tea.Cmd{m.loadHeader(), m.fetch(false), tick()}
+	if find := m.findNewer; find != nil {
+		cmds = append(cmds, func() tea.Msg { return updateMsg(find(context.Background())) })
+	}
+	return tea.Batch(cmds...)
 }
 
 func tick() tea.Cmd {
@@ -375,6 +386,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m.input.SetWidth(max(1, msg.Width-8))
+	case updateMsg:
+		if m.newer = string(msg); m.newer != "" && m.message == "" {
+			m.message = update.Notice(m.newer)
+		}
 	case headerMsg:
 		if msg.project == m.project {
 			m.account, m.permissions, m.granted, m.service = msg.account, msg.permissions, msg.granted, msg.service

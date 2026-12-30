@@ -15,6 +15,7 @@ jobs:
           go-version: "1.26.3"
       - run: go vet ./...
       - run: make test
+      - run: bash scripts/release-test/next_version_test.sh
       - run: make generate
       - run: git add --intent-to-add . && git diff --exit-code
 
@@ -44,3 +45,12 @@ jobs:
         run: |
           Install-Module -Name Pester -Force -SkipPublisherCheck -Scope CurrentUser
           Invoke-Pester -Path scripts/install-test/install_test.ps1 -CI
+
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    needs: [test, goreleaser-snapshot, test-install-sh, test-install-ps1]
+    permissions:
+      contents: write
+      pull-requests: read
+    uses: ./.github/workflows/release.yml
+    secrets: inherit

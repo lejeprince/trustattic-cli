@@ -4,24 +4,60 @@ on:
   push:
     tags:
       - "v*"
+  # CI calls it after a green push to master, and it picks the version.
+  workflow_call:
+
+permissions:
+  contents: write
+  pull-requests: read
 
 jobs:
   goreleaser:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    # One release at a time, so an older one never ends up as the latest.
+    concurrency:
+      group: release
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: Pick the version
+        id: version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # A run that failed after it made the tag is finished by a rerun.
+          tag="$(git tag --points-at HEAD --list 'v*' --sort=-version:refname | sed -n 1p)"
+          if [ -n "$tag" ]; then
+            if gh release view "$tag" >/dev/null 2>&1; then
+              echo "$tag is released already"
+              exit 0
+            fi
+          else
+            step="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq 'if any(.[].labels[]; .name == "patch") then "patch" else "minor" end')"
+            tag="$(bash scripts/next-version.sh "$step")"
+            [ -n "$tag" ] || exit 0
+            git tag "$tag"
+            git push origin "refs/tags/$tag"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-go@v5
+        if: steps.version.outputs.tag != ''
         with:
           go-version: "1.26.3"
       - uses: goreleaser/goreleaser-action@v6
+        if: steps.version.outputs.tag != ''
         with:
           version: "~> v2"
           args: release --clean
         env:
+          GORELEASER_CURRENT_TAG: ${{ steps.version.outputs.tag }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
           WINGET_GITHUB_TOKEN: ${{ secrets.WINGET_GITHUB_TOKEN }}
