@@ -139,6 +139,13 @@ func fullAPI(t *testing.T) (*client.ClientWithResponses, *fake) {
 	f := &fake{routes: maps.Clone(routes), failing: map[string]int{}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		sent, _ := io.ReadAll(r.Body)
+		// The platform refuses a parameter without a value.
+		for key, values := range r.URL.Query() {
+			if slices.Contains(values, "") {
+				http.Error(w, `{"error":"parameter `+key+`: empty value is not allowed"}`, http.StatusBadRequest)
+				return
+			}
+		}
 		f.mu.Lock()
 		f.seen = append(f.seen, request{r.Method, r.URL.Path, r.URL.Query(), string(sent)})
 		path := projectPath.ReplaceAllString(r.URL.Path, "/project/p/")
