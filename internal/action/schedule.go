@@ -199,11 +199,19 @@ func (f ScheduleFields) Patch() ([]byte, error) {
 	return body, nil
 }
 
+// filter is the list as a query parameter: nil when it is empty, because the API refuses a parameter without a value.
+func filter[T any](list *[]T) *[]T {
+	if list == nil || len(*list) == 0 {
+		return nil
+	}
+	return list
+}
+
 // CountResources is how many resources the selector matches. The API cannot filter resources by id, so with resource ids the matches are listed and the chosen ones counted.
 func CountResources(ctx context.Context, api client.ClientWithResponsesInterface, slug string, selector client.ScheduleSelector) (int, error) {
 	params := client.ResourceGetParams{
-		ConnectionId: selector.ConnectionIds, Region: selector.Regions, ProviderRegion: selector.ProviderRegions,
-		ResourceType: selector.ResourceTypes, Tags: selector.Tags,
+		ConnectionId: filter(selector.ConnectionIds), Region: filter(selector.Regions), ProviderRegion: filter(selector.ProviderRegions),
+		ResourceType: filter(selector.ResourceTypes), Tags: filter(selector.Tags),
 	}
 	var list listBody
 	if selector.ResourceIds == nil || len(*selector.ResourceIds) == 0 {

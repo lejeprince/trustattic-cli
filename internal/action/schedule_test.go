@@ -182,6 +182,17 @@ func TestCountResources(t *testing.T) {
 			require.Contains(t, got, want)
 		}
 	})
+	t.Run("a list without values is not sent: the API refuses an empty parameter", func(t *testing.T) {
+		api, queries := resourcesAPI(t, resourceA)
+		selector := client.ScheduleSelector{
+			ConnectionIds: &[]uuid.UUID{}, Regions: &[]string{}, ProviderRegions: &[]string{}, ResourceTypes: &[]string{"database"}, Tags: &[]string{},
+		}
+
+		_, err := action.CountResources(ctx, api, "acme", selector)
+
+		require.NoError(t, err)
+		require.Equal(t, "page=1&per_page=1&resource_type=database", queries()[0])
+	})
 	t.Run("resource ids: only the chosen ones that also match are counted", func(t *testing.T) {
 		for name, tc := range map[string]struct {
 			chosen []string
