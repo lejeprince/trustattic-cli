@@ -124,6 +124,10 @@ func (m *Model) headerLines(n int) []string {
 	} else if m.screen.loaded {
 		api = lipgloss.NewStyle().Foreground(statusGreen).Render("ok")
 	}
+	version := clean(cmp.Or(m.version, "dev"))
+	if m.newer != "" {
+		version += lipgloss.NewStyle().Foreground(statusGreen).Render(" (" + clean(m.newer) + " available)")
+	}
 	project := "Project: " + cmp.Or(clean(m.project), "none")
 	if cli.ReadOnly() {
 		project += " " + lipgloss.NewStyle().Foreground(statusRed).Bold(true).Render("READ-ONLY")
@@ -140,7 +144,7 @@ func (m *Model) headerLines(n int) []string {
 		"Account: " + clean(m.account),
 		"Access:  " + accessWord(m.permissions, m.granted),
 		"API:     " + api,
-		"Version: " + clean(cmp.Or(m.version, "dev")),
+		"Version: " + version,
 	}
 
 	// The numbers come in columns of six, then the keys; the keys that do not fit are dropped by whole columns.

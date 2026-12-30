@@ -2,12 +2,16 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
+	"strings"
 	"syscall"
 
 	"github.com/charmbracelet/fang"
 	"github.com/trustattic/trustattic-cli/internal/cli"
 	"github.com/trustattic/trustattic-cli/internal/commands"
+	"github.com/trustattic/trustattic-cli/internal/update"
+	"golang.org/x/term"
 )
 
 // version is overridden at build time via -ldflags "-X main.version=...".
@@ -33,12 +37,33 @@ func main() {
 	// unconditionally overwrites root.Version from build info (falling back to
 	// "unknown (built from source)") unless a version is supplied via this
 	// option, so the root.Version assignment above does nothing on its own.
-	if err := fang.Execute(
+	notice := newVersion()
+	err := fang.Execute(
 		context.Background(),
 		root,
 		fang.WithVersion(version),
 		fang.WithNotifySignal(os.Interrupt, syscall.SIGTERM),
-	); err != nil {
+	)
+	if text := notice(); text != "" {
+		fmt.Fprintln(os.Stderr, "\n"+text)
+	}
+	if err != nil {
 		os.Exit(cli.ExitCode(err))
+	}
+}
+
+// newVersion looks for a newer version while the command runs; the function it returns gives the notice. Only a person at a terminal gets one.
+func newVersion() func() string {
+	// The shell runs __complete at every Tab.
+	if !term.IsTerminal(int(os.Stderr.Fd())) || (len(os.Args) > 1 && strings.HasPrefix(os.Args[1], "__")) {
+		return func() string { return "" }
+	}
+	found := make(chan string, 1)
+	go func() { found <- update.New(version).Newer(context.Background()) }()
+	return func() string {
+		if newer := <-found; newer != "" {
+			return update.Notice(newer)
+		}
+		return ""
 	}
 }
