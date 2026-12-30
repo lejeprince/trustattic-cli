@@ -36,8 +36,8 @@ irm https://raw.githubusercontent.com/trustattic/trustattic-cli/master/install.p
 curl -fsSL https://raw.githubusercontent.com/trustattic/trustattic-cli/master/install.cmd -o install.cmd && install.cmd && del install.cmd
 ```
 
-When a newer version is out, the header of the app and a line after a command
-say so, with the command that updates. The CLI asks GitHub for the latest release
+When a newer version is out, the header of the app says so, and a line after
+a command or after the app gives the command that updates. The CLI asks GitHub for the latest release
 at most once a day, only at a terminal and not in CI; `TRUSTATTIC_NO_UPDATE_CHECK=1`
 turns it off.
 
@@ -215,7 +215,8 @@ before you merge. The version comes from the newest `vX.Y.Z` tag
 releases them together. `.github/workflows/release.yml` makes the tag and runs
 GoReleaser (`.goreleaser.yaml`), which cross-compiles the five targets,
 attaches the archives plus `checksums.txt` to a GitHub Release, and updates
-the Homebrew tap. If a release fails halfway, rerun the job.
+the Homebrew tap. If a release fails halfway, rerun
+the job: it uploads the files again and updates the tap, unless a newer version is out.
 
 For a major version or a pre-release, push the tag yourself:
 

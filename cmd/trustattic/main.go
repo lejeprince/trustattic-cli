@@ -54,8 +54,7 @@ func main() {
 
 // newVersion looks for a newer version while the command runs; the function it returns gives the notice. Only a person at a terminal gets one.
 func newVersion() func() string {
-	// The shell runs __complete at every Tab.
-	if !term.IsTerminal(int(os.Stderr.Fd())) || (len(os.Args) > 1 && strings.HasPrefix(os.Args[1], "__")) {
+	if !term.IsTerminal(int(os.Stderr.Fd())) || shellSetup(os.Args[1:]) {
 		return func() string { return "" }
 	}
 	found := make(chan string, 1)
@@ -66,4 +65,9 @@ func newVersion() func() string {
 		}
 		return ""
 	}
+}
+
+// shellSetup tells whether a shell runs the command and not a person: at its start, or __complete at every Tab.
+func shellSetup(args []string) bool {
+	return len(args) > 0 && (args[0] == "completion" || args[0] == "man" || strings.HasPrefix(args[0], "__"))
 }

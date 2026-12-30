@@ -17,7 +17,10 @@ func TestHeader_SaysThatANewVersionIsOut(t *testing.T) {
 
 	send(m, updateMsg("1.10.0"))
 	require.Contains(t, frame(m), "Version: 1.2.0 (1.10.0 available)", "it fits the header")
-	require.Contains(t, footer(m), "trustattic 1.10.0 is available")
+	for _, width := range []int{80, 120, 160} {
+		send(m, tea.WindowSizeMsg{Width: width, Height: 40})
+		require.Contains(t, footer(m), "trustattic 1.10.0 is available. Quit to see how to update", "not cut off at %d columns", width)
+	}
 }
 
 func TestHeader_ANewVersionDoesNotReplaceAMessage(t *testing.T) {
