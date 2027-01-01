@@ -78,6 +78,26 @@ func TestProjectUpdate_SendsOnlyWhatIsGiven(t *testing.T) {
 	}
 }
 
+func TestProjectUpdateAndMemberSet_AskFirst(t *testing.T) {
+	for question, args := range map[string][]string{
+		"Update project acme?":                       {"project", "update", "acme", "--name", "Acme 2"},
+		"Replace permissions of member " + id2 + "?": {"member", "set", id2, "--permission", "project/view", "--project", "acme"},
+	} {
+		t.Run(question, func(t *testing.T) {
+			calls := writable(t, map[string]answer{})
+
+			_, _, err := run(t, context.Background(), noTerminal(t), args...)
+			require.Equal(t, 2, cli.ExitCode(err))
+			require.Contains(t, err.Error(), "--yes")
+
+			_, errOut, err := run(t, context.Background(), strings.NewReader("n\n"), args...)
+			require.Equal(t, 2, cli.ExitCode(err))
+			require.Contains(t, errOut, question)
+			require.Empty(t, changes(*calls))
+		})
+	}
+}
+
 func TestProjectUpdate_NeedsSomethingToChange(t *testing.T) {
 	calls := writable(t, map[string]answer{})
 
