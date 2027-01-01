@@ -68,7 +68,7 @@ func TestProjectUpdate_SendsOnlyWhatIsGiven(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			calls := writable(t, map[string]answer{"PUT /project/acme": {202, `{}`}})
-			args := append([]string{"project", "update", "acme"}, tc.args...)
+			args := append([]string{"project", "update", "acme", "--yes"}, tc.args...)
 
 			_, err := execute(t, args...)
 
@@ -110,7 +110,7 @@ func TestMemberInvite_NeedsAPermission(t *testing.T) {
 func TestMemberSet_ReplacesThePermissions(t *testing.T) {
 	calls := writable(t, map[string]answer{"PUT /project/acme/account/" + id2: {200, accountDoc(id2, "Max", "USER")}})
 
-	_, err := execute(t, "member", "set", id2, "--permission", "project/view", "--project", "acme")
+	_, err := execute(t, "member", "set", id2, "--permission", "project/view", "--project", "acme", "--yes")
 
 	require.NoError(t, err)
 	got := changes(*calls)
