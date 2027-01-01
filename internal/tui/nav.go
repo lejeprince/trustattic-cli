@@ -121,23 +121,27 @@ func homePage(ctx context.Context, api client.ClientWithResponsesInterface, proj
 		sums, err = action.Overview(ctx, api, project, time.Now())
 		return err
 	})
+	g.Go(func() error {
+		// The API can give the size of the page as the total of the resources, so all of them are read.
+		if body, err := action.ListAll(ctx, action.ResourceFetch(api, project, client.ResourceGetParams{})); err == nil {
+			var list struct{ Meta client.Meta }
+			if json.Unmarshal(body, &list) == nil {
+				totals[0] = plural(list.Meta.Total, "resource")
+			}
+		}
+		return nil
+	})
 	for i, count := range []struct {
 		noun  string
 		fetch action.Fetch
 	}{
-		{"resource", action.ResourceFetch(api, project, client.ResourceGetParams{})},
 		{"backup", action.BackupFetch(api, project, client.BackupGetParams{})},
 		{"restore", action.RestoreFetch(api, project, client.RestoreGetParams{})},
 	} {
 		g.Go(func() error {
 			// A count that fails leaves the menu usable.
-			if body, err := action.ListAll(ctx, count.fetch); err == nil {
-				var list struct {
-					Meta client.Meta `json:"meta"`
-				}
-				if json.Unmarshal(body, &list) == nil {
-					totals[i] = plural(list.Meta.Total, count.noun)
-				}
+			if page, err := listPage(ctx, Query{Page: 1, PerPage: 1}, count.fetch); err == nil {
+				totals[i+1] = plural(page.Total, count.noun)
 			}
 			return nil
 		})

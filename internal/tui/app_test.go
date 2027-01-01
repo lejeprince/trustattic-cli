@@ -12,16 +12,6 @@ import (
 )
 
 // startApp opens the app on the fake platform, with the config in a temporary home.
-func TestHome_ResourceCountUsesAllPages(t *testing.T) {
-	resources := []string{resourceNamed(resID, "orders-db"), resourceNamed(newResID, "fresh-db")}
-	m, platform := startAppWith(t, "shop", withRoute("/project/p/resource", list(resources...)))
-
-	require.Contains(t, frame(m), "2 resources")
-	q, ok := platform.query("/project/shop/resource")
-	require.True(t, ok)
-	require.Equal(t, "1000", q.Get("per_page"), "the home count must not rely on a one-item page total")
-}
-
 func startApp(t *testing.T, project string) (*Model, *fake) {
 	t.Helper()
 	return startAppWith(t, project, func(*fake) {})
@@ -83,6 +73,15 @@ func footer(m *Model) string {
 func goTo(m *Model, screen string) {
 	typ(m, ":"+screen)
 	press(m, tea.KeyEnter)
+}
+
+func TestHome_CountsTheResourcesAndAsksTheAPIForTheOtherTotals(t *testing.T) {
+	resources := strings.Join([]string{resourceNamed(resID, "orders-db"), resourceNamed(newResID, "fresh-db")}, ",")
+	m, platform := startAppWith(t, "shop", withRoute("/project/p/resource", `{"data":[`+resources+`],"meta":{"total":1}}`))
+
+	require.Contains(t, frame(m), "2 resources", "the total of the API can be the size of the page")
+	require.True(t, platform.has("/project/shop/backup", "per_page", "1"))
+	require.True(t, platform.has("/project/shop/restore", "per_page", "1"))
 }
 
 func TestNewApp_OpensOnHomeOrProjects(t *testing.T) {
