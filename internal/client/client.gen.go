@@ -335,16 +335,24 @@ type Backup struct {
 	UpdatedAt     time.Time            `json:"updated_at"`
 }
 
-// BackupCopy One copy of a backup. A copy in a bucket is exported files, not a backup, and cannot be restored.
+// BackupCopy One copy of a backup: a region copy or an export, whether started by hand or by a schedule. A region copy has `region` and is a backup of its own once finished. An export has `bucket`; it is files, not a backup, and cannot be restored.
 type BackupCopy struct {
 	BackupId openapi_types.UUID `json:"backup_id"`
-	Bucket   *string            `json:"bucket,omitempty"`
-	Id       openapi_types.UUID `json:"id"`
+
+	// Bucket The bucket of an export. Absent on a region copy.
+	Bucket *string `json:"bucket,omitempty"`
+
+	// CopyBackupId The backup a finished region copy made. Absent until it is finished and on an export.
+	CopyBackupId *openapi_types.UUID `json:"copy_backup_id,omitempty"`
+	Id           openapi_types.UUID  `json:"id"`
 
 	// Location Where the exported files are; omitted until the provider reports it
 	Location *string `json:"location,omitempty"`
 
-	// Restorable Whether the copy can be restored
+	// Region Provider region of a region copy. Absent on an export.
+	Region *string `json:"region,omitempty"`
+
+	// Restorable True for a region copy while its backup is AVAILABLE, false for an export and for a copy whose backup is deleted or missing
 	Restorable bool `json:"restorable"`
 
 	// Status One of QUEUED, PENDING, AVAILABLE, FAILED, DELETED or MISSING. MISSING means the cloud no longer reports the backup; it returns to its cloud status if a later scan lists it again.
@@ -1118,7 +1126,7 @@ type BackupCopyListResponse struct {
 	Meta Meta         `json:"meta"`
 }
 
-// BackupCopyResponse One copy of a backup. A copy in a bucket is exported files, not a backup, and cannot be restored.
+// BackupCopyResponse One copy of a backup: a region copy or an export, whether started by hand or by a schedule. A region copy has `region` and is a backup of its own once finished. An export has `bucket`; it is files, not a backup, and cannot be restored.
 type BackupCopyResponse = BackupCopy
 
 // BackupHoldResponse defines model for BackupHoldResponse.
