@@ -428,7 +428,7 @@ func ParseExpiry(s string) (time.Time, error) {
 	if t, err := time.Parse(time.RFC3339, s); err == nil {
 		return t, nil
 	}
-	t, err := time.ParseInLocation(time.DateOnly, s, time.Local)
+	t, err := time.ParseInLocation(time.DateOnly, s, time.UTC)
 	if err != nil {
 		return time.Time{}, fmt.Errorf("%w: expiry %q is neither a time like 2027-01-31T00:00:00Z nor a date like 2027-01-31", cli.ErrUsage, s)
 	}
