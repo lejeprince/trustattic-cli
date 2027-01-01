@@ -3,6 +3,7 @@ package tui
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
@@ -130,8 +131,13 @@ func homePage(ctx context.Context, api client.ClientWithResponsesInterface, proj
 	} {
 		g.Go(func() error {
 			// A count that fails leaves the menu usable.
-			if page, err := listPage(ctx, Query{Page: 1, PerPage: 1}, count.fetch); err == nil {
-				totals[i] = plural(page.Total, count.noun)
+			if body, err := action.ListAll(ctx, count.fetch); err == nil {
+				var list struct {
+					Meta client.Meta `json:"meta"`
+				}
+				if json.Unmarshal(body, &list) == nil {
+					totals[i] = plural(list.Meta.Total, count.noun)
+				}
 			}
 			return nil
 		})

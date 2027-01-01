@@ -12,6 +12,16 @@ import (
 )
 
 // startApp opens the app on the fake platform, with the config in a temporary home.
+func TestHome_ResourceCountUsesAllPages(t *testing.T) {
+	resources := []string{resourceNamed(resID, "orders-db"), resourceNamed(newResID, "fresh-db")}
+	m, platform := startAppWith(t, "shop", withRoute("/project/p/resource", list(resources...)))
+
+	require.Contains(t, frame(m), "2 resources")
+	q, ok := platform.query("/project/shop/resource")
+	require.True(t, ok)
+	require.Equal(t, "1000", q.Get("per_page"), "the home count must not rely on a one-item page total")
+}
+
 func startApp(t *testing.T, project string) (*Model, *fake) {
 	t.Helper()
 	return startAppWith(t, project, func(*fake) {})
